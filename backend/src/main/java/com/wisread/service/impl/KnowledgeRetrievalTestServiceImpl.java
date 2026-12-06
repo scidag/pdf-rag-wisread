@@ -3,6 +3,9 @@ package com.wisread.service.impl;
 import com.wisread.dto.KnowledgeRetrievalTestRequest;
 import com.wisread.dto.KnowledgeRetrievalTestResponse;
 import com.wisread.dto.SourceResponse;
+import com.wisread.configcenter.ConfigKeyRegistry;
+import com.wisread.configcenter.ConfigScope;
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.entity.KnowledgeBase;
 import com.wisread.exception.ApiException;
 import com.wisread.model.ChunkSearchResult;
@@ -14,6 +17,7 @@ import com.wisread.service.KnowledgeBaseService;
 import com.wisread.service.KnowledgeRagOrchestrator;
 import com.wisread.service.KnowledgeRetrievalTestService;
 import com.wisread.service.QueryRewriteService;
+import com.wisread.tenant.TenantContext;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -21,6 +25,9 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,9 +47,15 @@ import java.util.List;
  *       引用经 CitationParsingService 校验；命中为空/全部低于阈值时拒答，不调用答案生成。</li>
  * </ol>
  * 为什么：让用户在不发起真实会话的情况下，预览某问题在当前检索配置下的召回与回答效果。
+ *
+ * <p>SaaS 阶段二接线：展示的生效口径（topK/阈值/rerank）经
+ * {@link KnowledgeRetrievalPipeline#loadParams} 从配置中心（A6/A7/A8）读取，
+ * 与编排器实际检索口径同源；召回明细摘要长度接 A17（KB 级覆盖）。
  */
 @Service
 public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTestService {
+
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeRetrievalTestServiceImpl.class);
 
     // 拒答文案（命中为空/全部超阈值时返回，不调用答案生成）
     private static final String REJECTION_ANSWER = "未在知识库中找到与问题相关的内容";
@@ -50,10 +63,10 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
     private static final String RERANK_PLACEHOLDER_NOTE = "当前为距离排序占位，未接重排模型";
     // rerank 占位说明：未开启时
     private static final String RERANK_DISABLED_NOTE = "未启用重排，按向量距离升序返回";
-    // topK 回退默认值，与 ChatServiceImpl 的 wisread.retrieval.top-k 默认值保持一致
+    // 检索口径 A6/A7/A8 配置读取失败时，loadParams 的最终回退默认值（与内置默认一致）
     private static final int FALLBACK_TOP_K = 10;
-    // 召回内容摘要的最大长度，超出以省略号截断
-    private static final int SNIPPET_LENGTH = 120;
+    // A17 配置读取失败时的兜底摘要长度
+    private static final int DEFAULT_SNIPPET_LENGTH = 120;
 
     private final KnowledgeBaseService knowledgeBaseService;
     private final KnowledgeRagOrchestrator knowledgeRagOrchestrator;
@@ -61,6 +74,7 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
     private final QueryRewriteService queryRewriteService;
     private final CitationParsingService citationParsingService;
     private final ChatModel chatModel;
+    private final ConfigService configService;
 
     public KnowledgeRetrievalTestServiceImpl(
             KnowledgeBaseService knowledgeBaseService,
@@ -68,7 +82,8 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
             EmbeddingService embeddingService,
             QueryRewriteService queryRewriteService,
             CitationParsingService citationParsingService,
-            ChatModel chatModel
+            ChatModel chatModel,
+            ConfigService configService
     ) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.knowledgeRagOrchestrator = knowledgeRagOrchestrator;
@@ -76,6 +91,7 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
         this.queryRewriteService = queryRewriteService;
         this.citationParsingService = citationParsingService;
         this.chatModel = chatModel;
+        this.configService = configService;
     }
 
     /**
@@ -101,9 +117,12 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
         long rewriteMs = elapsedMs(rewriteStart);
 
         // 召回阶段：query embedding + 编排器统一检索（阈值过滤/rerankK 截断/补检均在其内部，
-        // 与 Chat 绑库口径一致）；recallMs 覆盖编排全程
+        // 与 Chat 绑库口径一致）；recallMs 覆盖编排全程。
+        // SaaS 阶段二：生效口径经管线 loadParams 从配置中心（A6/A7/A8）读取，与编排器同源
         long recallStart = System.nanoTime();
-        int topK = KnowledgeRetrievalPipeline.resolveTopK(knowledgeBase, FALLBACK_TOP_K);
+        KnowledgeRetrievalPipeline.RetrievalParams params =
+                KnowledgeRetrievalPipeline.loadParams(configService, knowledgeBase, FALLBACK_TOP_K);
+        int topK = params.topK();
         float[] queryEmbedding = embeddingService.embed(List.of(rewrittenQuestion), userId).get(0);
         RetrievalOutcome outcome = knowledgeRagOrchestrator.orchestrate(
                 rewrittenQuestion, queryEmbedding, knowledgeBase, userId);
@@ -115,14 +134,14 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
 
         // 重排阶段：占位实现，不重排，仅确认截断结果（保证口径与 Chat 一致）
         long rerankStart = System.nanoTime();
-        boolean rerankEnabled = Boolean.TRUE.equals(knowledgeBase.getRerankEnabled());
+        boolean rerankEnabled = Boolean.TRUE.equals(params.rerankEnabled());
         long rerankMs = elapsedMs(rerankStart);
 
         KnowledgeRetrievalTestResponse.UsedConfig usedConfig = new KnowledgeRetrievalTestResponse.UsedConfig(
                 topK,
-                knowledgeBase.getSimilarityThreshold(),
-                knowledgeBase.getRerankEnabled(),
-                knowledgeBase.getRerankK()
+                params.similarityThreshold(),
+                params.rerankEnabled(),
+                params.rerankTopN()
         );
         KnowledgeRetrievalTestResponse.RewriteInfo rewriteInfo = new KnowledgeRetrievalTestResponse.RewriteInfo(
                 question,
@@ -131,7 +150,7 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
                 rewritten ? "llm" : "passthrough"
         );
         KnowledgeRetrievalTestResponse.RerankInfo rerankInfo = new KnowledgeRetrievalTestResponse.RerankInfo(
-                knowledgeBase.getRerankEnabled(),
+                params.rerankEnabled(),
                 "placeholder",
                 rerankEnabled ? RERANK_PLACEHOLDER_NOTE : RERANK_DISABLED_NOTE
         );
@@ -152,15 +171,18 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
             );
         }
 
-        // 答案阶段：复用问答链路同一 ChatModel 生成带编号引用的答案
+        // 答案阶段：复用问答链路同一 ChatModel 生成带编号引用的答案；
+        // 引用解析带 knowledgeBaseId，A17 片段长度走 KB 级覆盖
+        int snippetLength = resolveSnippetLength(knowledgeBaseId);
         long answerStart = System.nanoTime();
         String answer = generateAnswer(rewrittenQuestion, chunks);
-        List<SourceResponse> citations = citationParsingService.parseAndValidate(answer, chunks);
+        List<SourceResponse> citations =
+                citationParsingService.parseAndValidate(answer, chunks, knowledgeBaseId);
         long answerMs = elapsedMs(answerStart);
 
         return new KnowledgeRetrievalTestResponse(
                 rewriteInfo,
-                toRecallItems(chunks),
+                toRecallItems(chunks, snippetLength),
                 rerankInfo,
                 answer,
                 false,
@@ -223,9 +245,10 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
     }
 
     /**
-     * 将截断后的命中列表转换为召回明细（含相似度与内容摘要）。
+     * 将截断后的命中列表转换为召回明细（含相似度与内容摘要，摘要长度取 A17 生效值）。
      */
-    private List<KnowledgeRetrievalTestResponse.RecallItem> toRecallItems(List<ChunkSearchResult> chunks) {
+    private List<KnowledgeRetrievalTestResponse.RecallItem> toRecallItems(List<ChunkSearchResult> chunks,
+                                                                          int snippetLength) {
         List<KnowledgeRetrievalTestResponse.RecallItem> items = new ArrayList<>(chunks.size());
         for (ChunkSearchResult chunk : chunks) {
             items.add(new KnowledgeRetrievalTestResponse.RecallItem(
@@ -237,7 +260,7 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
                     chunk.locationLabel(),
                     chunk.distance(),
                     1 - chunk.distance(),
-                    truncate(chunk.content())
+                    truncate(chunk.content(), snippetLength)
             ));
         }
         return items;
@@ -257,11 +280,33 @@ public class KnowledgeRetrievalTestServiceImpl implements KnowledgeRetrievalTest
         return "第 " + range + " " + label;
     }
 
-    private String truncate(String content) {
-        if (content.length() <= SNIPPET_LENGTH) {
+    /**
+     * A17 引用片段长度解析（SaaS 阶段二）：KB 层级覆盖优先，读取失败回退内置默认 120，
+     * 不中断检索测试（平台护栏已钳制 40~500）。
+     */
+    private int resolveSnippetLength(Long knowledgeBaseId) {
+        TenantContext.WorkspaceContext context = TenantContext.get();
+        try {
+            Long length = configService.getLong(
+                    context == null ? null : context.tenantId(),
+                    context == null ? null : context.workspaceId(),
+                    ConfigScope.RESOURCE_TYPE_KB,
+                    knowledgeBaseId,
+                    ConfigKeyRegistry.A17_CITATION_SNIPPET_LENGTH.configKey());
+            return length != null ? Math.toIntExact(length) : DEFAULT_SNIPPET_LENGTH;
+        } catch (Exception e) {
+            log.warn("A17 引用片段长度读取失败，回退内置默认 {} knowledgeBaseId={}",
+                    DEFAULT_SNIPPET_LENGTH, knowledgeBaseId, e);
+            return DEFAULT_SNIPPET_LENGTH;
+        }
+    }
+
+    // 将过长的片段内容截断为摘要，末尾补省略号（截断长度来自 A17 生效值）
+    private String truncate(String content, int snippetLength) {
+        if (content.length() <= snippetLength) {
             return content;
         }
-        return content.substring(0, SNIPPET_LENGTH) + "...";
+        return content.substring(0, snippetLength) + "...";
     }
 
     private long elapsedMs(long startNanos) {

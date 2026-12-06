@@ -22,6 +22,8 @@ import com.wisread.repository.MessageRepository;
 import com.wisread.repository.ProjectRepository;
 import com.wisread.service.KnowledgeVectorIndexingService;
 import com.wisread.service.impl.ConversationServiceImpl;
+import com.wisread.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -89,6 +91,13 @@ class ConversationServiceTest {
                 knowledgeBaseRepository,
                 knowledgeVectorIndexingService
         );
+        // 会话写路径经 TenantContext.require() 取租户/空间；单测注入上下文，结束清理防线程复用串数据
+        TenantContext.set(new TenantContext.WorkspaceContext(USER_ID, 100L, 200L, "OWNER"));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     private void mockProjectOwned() {
@@ -229,9 +238,10 @@ class ConversationServiceTest {
                 new CreateConversationRequest(PROJECT_ID, "测试", KNOWLEDGE_BASE_ID)
         ))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("无权访问该知识库")
+                // v3.1 防枚举：越权与不存在统一 404
+                .hasMessage("resource not found")
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
@@ -309,9 +319,10 @@ class ConversationServiceTest {
         assertThatThrownBy(() -> conversationService.updateKnowledgeBase(
                 USER_ID, CONVERSATION_ID, KNOWLEDGE_BASE_ID))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("无权访问该知识库")
+                // v3.1 防枚举：越权与不存在统一 404
+                .hasMessage("resource not found")
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
         verify(conversationRepository, never()).update(any(), any());
     }
 

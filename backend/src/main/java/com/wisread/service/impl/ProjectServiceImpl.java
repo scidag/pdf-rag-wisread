@@ -9,6 +9,9 @@ import com.wisread.exception.ApiException;
 import com.wisread.repository.ConversationRepository;
 import com.wisread.repository.DocumentRepository;
 import com.wisread.repository.ProjectRepository;
+import com.wisread.tenant.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,8 @@ import java.util.Map;
  */
 @Service
 public class ProjectServiceImpl implements ProjectService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProjectServiceImpl.class);
 
     private final ProjectRepository projectRepository;
     private final DocumentRepository documentRepository;
@@ -52,9 +57,15 @@ public class ProjectServiceImpl implements ProjectService {
         }
         Project project = new Project();
         project.setUserId(userId);
+        // SaaS 阶段一：HTTP 写路径从请求上下文取租户/空间并显式落库（tenant_id 亦有拦截器兜底）
+        TenantContext.WorkspaceContext context = TenantContext.require();
+        project.setTenantId(context.tenantId());
+        project.setWorkspaceId(context.workspaceId());
         project.setName(request.name().trim());
         project.setDescription(request.description());
         projectRepository.insert(project);
+        log.info("项目创建完成 projectId={} userId={} workspaceId={}",
+                project.getId(), userId, project.getWorkspaceId());
         return project;
     }
 

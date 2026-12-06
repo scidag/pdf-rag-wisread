@@ -24,6 +24,9 @@ public interface KnowledgeVectorIndexingService {
      * @param knowledgeBaseId 所属知识库 id（写入冗余列，便于知识库级统计与检索过滤）
      * @param documentId      所属文档 id
      * @param userId          用户 id（多租户隔离）
+     * @param tenantId        租户 id（SaaS 阶段一；JdbcTemplate 绕过租户拦截器，须显式写入。
+     *                        调用方从已加载的 KnowledgeDocument 行取值，兼容定时恢复等无上下文路径）
+     * @param workspaceId     工作空间 id（SaaS 阶段一，取值来源同 tenantId）
      * @param chunks          切片文本列表
      * @param embeddings      与 chunks 一一对应的向量列表
      * @param modelVersion    嵌入模型版本
@@ -32,6 +35,8 @@ public interface KnowledgeVectorIndexingService {
             Long knowledgeBaseId,
             Long documentId,
             Long userId,
+            Long tenantId,
+            Long workspaceId,
             List<TextChunk> chunks,
             List<float[]> embeddings,
             String modelVersion
@@ -46,6 +51,9 @@ public interface KnowledgeVectorIndexingService {
 
     /**
      * 知识库级向量检索：在该知识库下所有 INDEXED 文档的切片中检索 Top-N。
+     * 租户 pre-filter（SaaS 阶段一）：从 {@code TenantContext} 取 tenantId/workspaceId
+     * 追加 {@code kc.tenant_id = ? AND kc.workspace_id = ?} 过滤；上下文缺失时降级为
+     * 仅 user_id 过滤并记录 WARN。
      *
      * @param userId          用户 id（用户隔离）
      * @param knowledgeBaseId 知识库 id

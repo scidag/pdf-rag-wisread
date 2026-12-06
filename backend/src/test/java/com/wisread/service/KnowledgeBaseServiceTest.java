@@ -6,6 +6,8 @@ import com.wisread.entity.KnowledgeBase;
 import com.wisread.exception.ApiException;
 import com.wisread.repository.KnowledgeBaseRepository;
 import com.wisread.service.impl.KnowledgeBaseServiceImpl;
+import com.wisread.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +40,13 @@ class KnowledgeBaseServiceTest {
     @BeforeEach
     void setUp() {
         knowledgeBaseService = new KnowledgeBaseServiceImpl(knowledgeBaseRepository);
+        // 知识库写路径经 TenantContext.require() 取租户/空间；单测注入上下文，结束清理防线程复用串数据
+        TenantContext.set(new TenantContext.WorkspaceContext(1L, 100L, 200L, "OWNER"));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     // 构造指定 id 与状态的未删除知识库实体
@@ -79,8 +88,9 @@ class KnowledgeBaseServiceTest {
 
         assertThatThrownBy(() -> knowledgeBaseService.findOwnedKnowledgeBase(1L, 99L))
                 .isInstanceOf(ApiException.class)
+                // v3.1 防枚举：越权与不存在统一 404
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test

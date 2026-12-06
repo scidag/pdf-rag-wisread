@@ -32,6 +32,8 @@ public class User {
 
     private Role role = Role.USER; // 用户角色，见 model.Role 枚举（USER / ADMIN）
 
+    private Long defaultWorkspaceId; // 默认工作空间（注册时创建的 PERSONAL Workspace）
+
     @TableField(fill = FieldFill.INSERT)
     private Instant createdAt; // 创建时间，插入时自动填充
 
@@ -88,6 +90,14 @@ public class User {
 
     public void setRole(Role role) {
         this.role = role;
+    }
+
+    public Long getDefaultWorkspaceId() {
+        return defaultWorkspaceId;
+    }
+
+    public void setDefaultWorkspaceId(Long defaultWorkspaceId) {
+        this.defaultWorkspaceId = defaultWorkspaceId;
     }
 
     public Instant getCreatedAt() {

@@ -1,7 +1,10 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.entity.KnowledgeDocument;
+import com.wisread.model.ChunkingParams;
 import com.wisread.model.DocumentParsingResult;
+import com.wisread.model.EmbeddingAttribution;
 import com.wisread.model.PageText;
 import com.wisread.model.TextChunk;
 import com.wisread.repository.KnowledgeDocumentRepository;
@@ -23,6 +26,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +63,9 @@ class KnowledgeDocumentProcessingServiceTest {
     @Mock
     private KnowledgeBaseService knowledgeBaseService;
 
+    @Mock
+    private ConfigService configService;
+
     private KnowledgeDocumentProcessingServiceImpl service;
 
     private static final Long USER_ID = 1L;
@@ -74,9 +82,13 @@ class KnowledgeDocumentProcessingServiceTest {
                 embeddingService,
                 minioStorageService,
                 knowledgeBaseService,
+                configService,
                 "test-embedding"
         );
         ReflectionTestUtils.setField(service, "runTimeoutMs", 600_000L);
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any())).thenReturn(null);
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
     }
 
     // 构造指定状态与重试次数的知识库文档实体
@@ -96,11 +108,12 @@ class KnowledgeDocumentProcessingServiceTest {
     // mock 一条可成功处理的管道：取文件 → 解析出 1 页 → 1 个 chunk(5 token) → 1 个向量
     private void mockHappyPipeline() {
         when(minioStorageService.getObject("knowledge/1/7/test.txt")).thenReturn("正文内容".getBytes());
-        when(documentParsingService.parse(any(byte[].class), eq("txt")))
+        when(documentParsingService.parse(any(byte[].class), eq("txt"), any(ChunkingParams.class)))
                 .thenReturn(new DocumentParsingResult(List.of(new PageText(1, "正文内容")), 1));
-        when(chunkingService.splitPage(any(PageText.class), eq(0)))
+        when(chunkingService.splitPage(any(PageText.class), eq(0), any(ChunkingParams.class)))
                 .thenReturn(List.of(new TextChunk("正文内容", 1, 1, 5)));
-        when(embeddingService.embed(anyList(), eq(USER_ID))).thenReturn(List.of(new float[]{0.1f, 0.2f}));
+        when(embeddingService.embed(anyList(), eq(USER_ID), any(EmbeddingAttribution.class)))
+                .thenReturn(List.of(new float[]{0.1f, 0.2f}));
     }
 
     @Test
@@ -118,9 +131,9 @@ class KnowledgeDocumentProcessingServiceTest {
         assertThat(document.getTokenCount()).isEqualTo(5);
         assertThat(document.getErrorMessage()).isNull();
         assertThat(document.getEmbeddingModelVersion()).isEqualTo("test-embedding");
-        // 切片连同知识库冗余列一起写入 knowledge_chunks
+        // 切片连同知识库冗余列一起写入 knowledge_chunks（租户/空间从文档行取值，测试文档未设置则为 null）
         verify(knowledgeVectorIndexingService).saveChunks(
-                eq(KB_ID), eq(DOC_ID), eq(USER_ID), anyList(), anyList(), eq("test-embedding"));
+                eq(KB_ID), eq(DOC_ID), eq(USER_ID), isNull(), isNull(), anyList(), anyList(), eq("test-embedding"));
         // 处理前幂等清理旧向量
         verify(knowledgeVectorIndexingService).deleteByDocumentId(DOC_ID);
         // 状态变化点（CAS 置 PROCESSING、成功置 INDEXED）各刷新一次派生状态
@@ -159,25 +172,26 @@ class KnowledgeDocumentProcessingServiceTest {
         // 首次与重试各抢占一次
         when(knowledgeDocumentRepository.claimProcessing(DOC_ID)).thenReturn(1, 1);
         when(minioStorageService.getObject("knowledge/1/7/test.txt")).thenReturn("正文内容".getBytes());
-        when(documentParsingService.parse(any(byte[].class), eq("txt")))
+        when(documentParsingService.parse(any(byte[].class), eq("txt"), any(ChunkingParams.class)))
                 .thenReturn(new DocumentParsingResult(List.of(new PageText(1, "正文内容")), 1));
-        when(chunkingService.splitPage(any(PageText.class), eq(0)))
+        when(chunkingService.splitPage(any(PageText.class), eq(0), any(ChunkingParams.class)))
                 .thenReturn(List.of(new TextChunk("正文内容", 1, 1, 5)));
         // 两次 embedding 均失败，模拟持续故障
-        when(embeddingService.embed(anyList(), eq(USER_ID)))
+        when(embeddingService.embed(anyList(), eq(USER_ID), any(EmbeddingAttribution.class)))
                 .thenThrow(new RuntimeException("模型超时"))
                 .thenThrow(new RuntimeException("模型超时"));
 
         service.processDocument(DOC_ID, USER_ID);
 
-        // 首次失败回退 UPLOADED（retryCount+1），重试仍失败后置为 FAILED
+        // 首次失败回退 UPLOADED（retryCount+1），重试仍失败后置为 FAILED；
+        // A4 接线后 retryLimit 兜底为 2，每次失败各消耗一次重试机会，最终 retryCount=2
         assertThat(document.getStatus()).isEqualTo(KnowledgeDocument.STATUS_FAILED);
-        assertThat(document.getRetryCount()).isEqualTo(1);
+        assertThat(document.getRetryCount()).isEqualTo(2);
         assertThat(document.getErrorMessage()).isEqualTo("模型超时");
-        // 每次失败清理已写入的部分向量（两次尝试 + 两次失败清理）
-        verify(knowledgeVectorIndexingService, times(3)).deleteByDocumentId(DOC_ID);
-        // 状态变化点共 4 次：两次 CAS、一次回退 UPLOADED、一次最终 FAILED
-        verify(knowledgeBaseService, times(4)).refreshDerivedStatus(KB_ID);
+        // 幂等清理：3 次尝试开始各清理 1 次 + 前 2 次失败各清理 1 次 = 5 次
+        verify(knowledgeVectorIndexingService, times(5)).deleteByDocumentId(DOC_ID);
+        // 状态变化刷新：3 次尝试置 PROCESSING + 2 次失败回退 UPLOADED + 最终 FAILED = 6 次
+        verify(knowledgeBaseService, times(6)).refreshDerivedStatus(KB_ID);
     }
 
     @Test
@@ -186,9 +200,9 @@ class KnowledgeDocumentProcessingServiceTest {
         when(knowledgeDocumentRepository.findById(DOC_ID)).thenReturn(Optional.of(document));
         when(knowledgeDocumentRepository.claimProcessing(DOC_ID)).thenReturn(1, 1);
         when(minioStorageService.getObject("knowledge/1/7/test.txt")).thenReturn("大量文本".getBytes());
-        when(documentParsingService.parse(any(byte[].class), eq("txt")))
+        when(documentParsingService.parse(any(byte[].class), eq("txt"), any(ChunkingParams.class)))
                 .thenReturn(new DocumentParsingResult(List.of(new PageText(1, "大量文本")), 1));
-        when(chunkingService.splitPage(any(PageText.class), eq(0)))
+        when(chunkingService.splitPage(any(PageText.class), eq(0), any(ChunkingParams.class)))
                 .thenReturn(List.of(new TextChunk("大量文本", 1, 1, 600_000)));
 
         service.processDocument(DOC_ID, USER_ID);
@@ -198,7 +212,7 @@ class KnowledgeDocumentProcessingServiceTest {
         assertThat(document.getErrorMessage()).contains("500000");
         verify(embeddingService, never()).embed(anyList(), anyLong());
         verify(knowledgeVectorIndexingService, never()).saveChunks(
-                anyLong(), anyLong(), anyLong(), anyList(), anyList(), any());
+                anyLong(), anyLong(), anyLong(), any(), any(), anyList(), anyList(), any());
     }
 
     @Test
@@ -208,19 +222,20 @@ class KnowledgeDocumentProcessingServiceTest {
         when(knowledgeDocumentRepository.claimProcessing(DOC_ID)).thenReturn(1, 1);
         when(minioStorageService.getObject("knowledge/1/7/test.txt")).thenReturn(new byte[0]);
         // 解析结果全部为空白文本：扫描件/空文档直接失败
-        when(documentParsingService.parse(any(byte[].class), eq("txt")))
+        when(documentParsingService.parse(any(byte[].class), eq("txt"), any(ChunkingParams.class)))
                 .thenReturn(new DocumentParsingResult(List.of(new PageText(1, "   ")), 1));
 
         service.processDocument(DOC_ID, USER_ID);
 
         assertThat(document.getStatus()).isEqualTo(KnowledgeDocument.STATUS_FAILED);
         assertThat(document.getErrorMessage()).contains("扫描件");
-        verify(chunkingService, never()).splitPage(any(PageText.class), anyInt());
+        verify(chunkingService, never()).splitPage(any(PageText.class), anyInt(), any());
     }
 
     @Test
     void recoverStuckJobsFailsStaleWhenRetryExhausted() {
-        KnowledgeDocument document = document(KnowledgeDocument.STATUS_PROCESSING, 1);
+        // A4 接线后 retryLimit 兜底为 2：retryCount=2 才判"已达上限"
+        KnowledgeDocument document = document(KnowledgeDocument.STATUS_PROCESSING, 2);
         when(knowledgeDocumentRepository.findByStatusAndUpdatedAtBefore(
                 eq(KnowledgeDocument.STATUS_PROCESSING), any(Instant.class)))
                 .thenReturn(List.of(document));

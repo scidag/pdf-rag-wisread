@@ -74,15 +74,16 @@ class KnowledgeBaseRetrievalConfigTest {
     }
 
     @Test
-    void getRejectsForeignUserWith403() {
+    void getRejectsForeignUserWithNotFound() {
         when(knowledgeBaseRepository.findByUserIdAndIdAndDeletedAtIsNull(2L, KB_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> knowledgeBaseService.getRetrievalConfig(2L, KB_ID))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("无权访问该知识库")
+                // v3.1 防枚举：越权与不存在统一 404
+                .hasMessage("resource not found")
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     // ===== PATCH /retrieval-config =====
@@ -189,16 +190,17 @@ class KnowledgeBaseRetrievalConfigTest {
     }
 
     @Test
-    void patchRejectsForeignUserWith403() {
+    void patchRejectsForeignUserWithNotFound() {
         when(knowledgeBaseRepository.findByUserIdAndIdAndDeletedAtIsNull(2L, KB_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> knowledgeBaseService.updateRetrievalConfig(
                 2L, KB_ID, new KnowledgeRetrievalConfigUpdateRequest(5, null, null, null)))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("无权访问该知识库")
+                // v3.1 防枚举：越权与不存在统一 404
+                .hasMessage("resource not found")
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
         verify(knowledgeBaseRepository, never()).updateById(any(KnowledgeBase.class));
     }
 }

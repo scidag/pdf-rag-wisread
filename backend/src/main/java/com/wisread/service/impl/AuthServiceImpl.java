@@ -20,6 +20,8 @@ import com.wisread.security.UserSessionStore.RotateOutcome;
 import com.wisread.security.UserSessionStore.SessionCreate;
 import com.wisread.security.UserSessionStore.SessionSnapshot;
 import com.wisread.service.AuthService;
+import com.wisread.service.EmailCodeService;
+import com.wisread.tenant.TenantProvisioningService;
 import io.jsonwebtoken.JwtException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,6 +66,8 @@ public class AuthServiceImpl implements AuthService {
     private final TokenBlacklistService tokenBlacklistService;
     private final TokenCipher tokenCipher;
     private final AuthMetrics metrics;
+    private final TenantProvisioningService tenantProvisioningService;
+    private final EmailCodeService emailCodeService;
     private final PasswordEncoder passwordEncoder;
     private final String dummyPasswordHash;
 
@@ -75,7 +79,9 @@ public class AuthServiceImpl implements AuthService {
             UserSessionStore sessionStore,
             TokenBlacklistService tokenBlacklistService,
             TokenCipher tokenCipher,
-            AuthMetrics metrics
+            AuthMetrics metrics,
+            TenantProvisioningService tenantProvisioningService,
+            EmailCodeService emailCodeService
     ) {
         this.userRepository = userRepository;
         this.jwtService = jwtService;
@@ -85,6 +91,8 @@ public class AuthServiceImpl implements AuthService {
         this.tokenBlacklistService = tokenBlacklistService;
         this.tokenCipher = tokenCipher;
         this.metrics = metrics;
+        this.tenantProvisioningService = tenantProvisioningService;
+        this.emailCodeService = emailCodeService;
         this.passwordEncoder = new BCryptPasswordEncoder();
         // FR-6：哑哈希用于抹平“用户不存在”与“密码比对”的时延差；
         // 未配置时启动随机生成（时延特征一致，同 BCrypt cost）
@@ -113,6 +121,9 @@ public class AuthServiceImpl implements AuthService {
             throw new ApiException(HttpStatus.CONFLICT, "email already exists");
         }
 
+        // 邮箱验证码校验（SaaS 阶段一必填）：错误或过期抛 400；成功后验证码已被服务一次性删除
+        emailCodeService.verifyCode(request.email(), request.emailCode());
+
         User user = new User();
         user.setUsername(request.username());
         user.setEmail(request.email());
@@ -120,6 +131,9 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         userRepository.insert(user);
         log.info("注册成功 userId={} username={} email={}", user.getId(), user.getUsername(), maskEmail(user.getEmail()));
+
+        // 注册即开通 PERSONAL Tenant + PERSONAL Workspace + OWNER 成员（需求文档 3.1.2）
+        tenantProvisioningService.provisionPersonalWorkspace(user);
 
         // 注册即签发令牌（设备/IP 为空，由后续登录补全）
         return issueTokens(user, null, null);
@@ -253,7 +267,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         String newRefreshToken = jwtService.createRefreshToken(
-                user.getId(), user.getUsername(), rolesOf(user));
+                user.getId(), user.getUsername(), rolesOf(user), user.getDefaultWorkspaceId());
         RotateOutcome outcome = sessionStore.rotate(
                 snapshot, refreshToken, newRefreshToken, device, ipAddress);
 
@@ -346,8 +360,10 @@ public class AuthServiceImpl implements AuthService {
         Instant now = Instant.now();
         Instant maxExpireAt = now.plus(jwtProperties.getRefreshTokenTtl());
         Set<String> roles = rolesOf(user);
-        String accessToken = jwtService.createAccessToken(user.getId(), user.getUsername(), roles);
-        String refreshToken = jwtService.createRefreshToken(user.getId(), user.getUsername(), roles);
+        String accessToken = jwtService.createAccessToken(
+                user.getId(), user.getUsername(), roles, user.getDefaultWorkspaceId());
+        String refreshToken = jwtService.createRefreshToken(
+                user.getId(), user.getUsername(), roles, user.getDefaultWorkspaceId());
 
         sessionStore.create(new SessionCreate(
                 user.getId(), refreshToken, device, ipAddress, now, maxExpireAt));
@@ -358,13 +374,13 @@ public class AuthServiceImpl implements AuthService {
 
     private AuthResponse buildResponse(User user, String refreshToken) {
         String accessToken = jwtService.createAccessToken(
-                user.getId(), user.getUsername(), rolesOf(user));
+                user.getId(), user.getUsername(), rolesOf(user), user.getDefaultWorkspaceId());
         return new AuthResponse(accessToken, refreshToken,
                 jwtProperties.getAccessTokenTtl().toSeconds(), toResponse(user));
     }
 
     private UserResponse toResponse(User user) {
-        return new UserResponse(user.getId(), user.getUsername(), user.getEmail());
+        return new UserResponse(user.getId(), user.getUsername(), user.getEmail(), user.getDefaultWorkspaceId());
     }
 
     private Set<String> rolesOf(User user) {

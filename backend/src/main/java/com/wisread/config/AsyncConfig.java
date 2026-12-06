@@ -1,5 +1,6 @@
 package com.wisread.config;
 
+import com.wisread.tenant.TenantContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -54,18 +55,24 @@ public class AsyncConfig {
     }
 
     /**
-     * 把请求线程的 MDC（如 traceId）传递到异步任务，保证链路日志可关联。
+     * 把请求线程的 MDC（如 traceId）与 TenantContext（租户/工作空间上下文）传递到异步任务，
+     * 保证链路日志可关联、异步写入 tenant_id/workspace_id 不丢上下文。
      */
     private Runnable withMdc(Runnable task) {
         Map<String, String> context = MDC.getCopyOfContextMap();
+        TenantContext.WorkspaceContext tenantContext = TenantContext.get();
         return () -> {
             Map<String, String> previous = MDC.getCopyOfContextMap();
             if (context != null) {
                 MDC.setContextMap(context);
             }
+            if (tenantContext != null) {
+                TenantContext.set(tenantContext);
+            }
             try {
                 task.run();
             } finally {
+                TenantContext.clear();
                 if (previous == null) {
                     MDC.clear();
                 } else {

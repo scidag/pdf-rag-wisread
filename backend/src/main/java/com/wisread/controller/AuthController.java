@@ -2,10 +2,12 @@ package com.wisread.controller;
 
 import com.wisread.config.WisreadJwtProperties;
 import com.wisread.dto.AuthResponse;
+import com.wisread.dto.EmailCodeRequest;
 import com.wisread.dto.LoginRequest;
 import com.wisread.dto.RegisterRequest;
 import com.wisread.security.TokenBlacklistService;
 import com.wisread.service.AuthService;
+import com.wisread.service.EmailCodeService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,6 +19,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 /**
  * 认证（Auth）控制器。
@@ -39,12 +43,25 @@ public class AuthController {
     private final AuthService authService;
     private final TokenBlacklistService tokenBlacklistService;
     private final WisreadJwtProperties jwtProperties;
+    private final EmailCodeService emailCodeService;
 
     public AuthController(AuthService authService, TokenBlacklistService tokenBlacklistService,
-                          WisreadJwtProperties jwtProperties) {
+                          WisreadJwtProperties jwtProperties, EmailCodeService emailCodeService) {
         this.authService = authService;
         this.tokenBlacklistService = tokenBlacklistService;
         this.jwtProperties = jwtProperties;
+        this.emailCodeService = emailCodeService;
+    }
+
+    /** POST /api/v1/auth/email/code：发送邮箱注册验证码接口。
+     * 入参：@Valid EmailCodeRequest（邮箱）。
+     * 业务含义：向邮箱发送 6 位数字验证码（10 分钟有效，同一邮箱 60 秒限频一次）；
+     * devMode=true 时不真实发信，验证码仅打日志。
+     * 返回：200 OK 与提示消息。 */
+    @PostMapping("/email/code")
+    public ResponseEntity<Map<String, String>> sendEmailCode(@Valid @RequestBody EmailCodeRequest request) {
+        emailCodeService.sendCode(request.email());
+        return ResponseEntity.ok(Map.of("message", "验证码已发送，请查收邮件"));
     }
 
     /** POST /api/v1/auth/register：用户注册接口。

@@ -1,5 +1,7 @@
 package com.wisread.service;
 
+import com.wisread.model.EmbeddingAttribution;
+
 import java.util.List;
 
 /**
@@ -21,5 +23,22 @@ public interface EmbeddingService {
      * @param userId 调用用户 ID，用于用量日志归属
      * @return 与 texts 一一对应的向量列表
      */
-    List<float[]> embed(List<String> texts, Long userId);
+    default List<float[]> embed(List<String> texts, Long userId) {
+        return embed(texts, userId, null);
+    }
+
+    /**
+     * 带归属版本：用量计量（usage_logs）需要全链路归属（tenant/workspace/KB/project）。
+     * 异步流水线等无请求上下文的场景从父文档行取值传入；{@code attribution} 为 null 时
+     * 回退 {@code TenantContext}（请求线程调用方）。requestId 取 MDC traceId。
+     */
+    List<float[]> embed(List<String> texts, Long userId, EmbeddingAttribution attribution);
+
+    /**
+     * 指定模型版本：A13 影子重建用（需求文档 5.14）。{@code modelName} 为 null 或等于
+     * 运行时默认模型时行为与 {@link #embed(List, Long, EmbeddingAttribution)} 一致；
+     * 否则按请求覆盖模型（DashScope 请求级 options），计量记录使用实际调用的模型名。
+     */
+    List<float[]> embedWithModel(List<String> texts, String modelName, Long userId,
+                                 EmbeddingAttribution attribution);
 }

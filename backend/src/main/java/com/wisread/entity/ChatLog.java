@@ -20,6 +20,10 @@ public class ChatLog {
 
     private Long userId;
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private String question;
 
     private String model;
@@ -41,6 +45,22 @@ public class ChatLog {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public String getQuestion() {

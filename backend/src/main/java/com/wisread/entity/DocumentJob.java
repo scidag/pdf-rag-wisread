@@ -19,6 +19,10 @@ public class DocumentJob {
     @TableId(type = IdType.AUTO)
     private Long id; // 主键ID，自增
 
+    private Long tenantId; // 租户ID（SaaS 阶段一，经父级文档推导，服务层显式赋值）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一，经父级文档推导，服务层显式赋值）
+
     private Long documentId; // 关联文档ID（documents.id），本任务要处理的文档
 
     private String jobType = "PDF_INDEX"; // 任务类型，默认 PDF_INDEX 表示 PDF 解析与向量索引任务
@@ -41,6 +45,22 @@ public class DocumentJob {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getDocumentId() {

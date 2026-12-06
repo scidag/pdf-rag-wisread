@@ -36,6 +36,8 @@ public class JwtService {
 
     // 自定义声明名，用于承载用户角色集合
     private static final String CLAIM_ROLES = "roles";
+    // 默认 Workspace 声明：仅表示"默认进入的空间"，不作为权限判断依据（需求文档 3.4）
+    public static final String CLAIM_WORKSPACE = "wsId";
     // 令牌类型声明名：access / refresh（FR-1）
     public static final String CLAIM_TYP = "typ";
     public static final String TYP_ACCESS = "access";
@@ -74,19 +76,46 @@ public class JwtService {
     }
 
     /**
-     * 创建访问令牌（Access Token）。
-     * 携带用户 ID、用户名与角色，typ=access，有效期较短，用于常规接口鉴权。
+     * 创建访问令牌（Access Token）。兼容旧签名（不携带默认 Workspace 声明）。
      */
     public String createAccessToken(Long userId, String username, Set<String> roles) {
-        return buildToken(userId, username, roles, properties.getAccessTokenTtl().toMillis(), TYP_ACCESS);
+        return createAccessToken(userId, username, roles, null);
     }
 
     /**
-     * 创建刷新令牌（Refresh Token）。
-     * typ=refresh，有效期较长，仅用于换取新令牌。
+     * 创建访问令牌（Access Token），携带默认 Workspace 声明。
+     * 携带用户 ID、用户名与角色，typ=access，有效期较短，用于常规接口鉴权。
+     */
+    public String createAccessToken(Long userId, String username, Set<String> roles, Long defaultWorkspaceId) {
+        return buildToken(userId, username, roles, defaultWorkspaceId,
+                properties.getAccessTokenTtl().toMillis(), TYP_ACCESS);
+    }
+
+    /**
+     * 创建刷新令牌（Refresh Token）。兼容旧签名（不携带默认 Workspace 声明）。
      */
     public String createRefreshToken(Long userId, String username, Set<String> roles) {
-        return buildToken(userId, username, roles, properties.getRefreshTokenTtl().toMillis(), TYP_REFRESH);
+        return createRefreshToken(userId, username, roles, null);
+    }
+
+    /**
+     * 创建刷新令牌（Refresh Token），携带默认 Workspace 声明。
+     * typ=refresh，有效期较长，仅用于换取新令牌。
+     */
+    public String createRefreshToken(Long userId, String username, Set<String> roles, Long defaultWorkspaceId) {
+        return buildToken(userId, username, roles, defaultWorkspaceId,
+                properties.getRefreshTokenTtl().toMillis(), TYP_REFRESH);
+    }
+
+    /**
+     * 从令牌中解析默认 Workspace 声明；旧令牌无该声明返回 null。
+     */
+    public Long parseDefaultWorkspaceId(String token) {
+        Object wsId = parseClaims(token).get(CLAIM_WORKSPACE);
+        if (wsId instanceof Number number) {
+            return number.longValue();
+        }
+        return wsId == null ? null : Long.valueOf(wsId.toString());
     }
 
     /**
@@ -142,7 +171,8 @@ public class JwtService {
      * 生成带唯一 jti、令牌类型、用户主体、用户名与角色声明，并设定签发与过期时间后签名。
      * 签发一律使用 current 密钥（previous 仅校验）。
      */
-    private String buildToken(Long userId, String username, Set<String> roles, long ttlMillis, String typ) {
+    private String buildToken(Long userId, String username, Set<String> roles, Long defaultWorkspaceId,
+                              long ttlMillis, String typ) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .id(UUID.randomUUID().toString()) // 唯一标识，供黑名单使用
@@ -150,6 +180,7 @@ public class JwtService {
                 .claim(CLAIM_TYP, typ) // 令牌类型，防止 refresh 冒充 access
                 .claim("username", username)
                 .claim(CLAIM_ROLES, roles)
+                .claim(CLAIM_WORKSPACE, defaultWorkspaceId) // 默认 Workspace，仅提示用途
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(ttlMillis)))
                 .signWith(currentKey)

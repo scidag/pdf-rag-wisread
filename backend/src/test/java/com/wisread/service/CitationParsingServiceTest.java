@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CitationParsingServiceTest {
 
-    private final CitationParsingService citationParsingService = new CitationParsingServiceImpl();
+    private final CitationParsingService citationParsingService = new CitationParsingServiceImpl(null);
 
     @Test
     void keepsValidMarkersAndDropsInvalidOnes() {

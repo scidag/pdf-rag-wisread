@@ -32,6 +32,10 @@ public class KnowledgeDocument {
 
     private Long knowledgeBaseId; // 所属知识库ID（knowledge_bases.id）
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private Long userId; // 上传用户ID（users.id），用于数据隔离
 
     private String filename; // 原始文件名
@@ -74,6 +78,22 @@ public class KnowledgeDocument {
 
     public void setKnowledgeBaseId(Long knowledgeBaseId) {
         this.knowledgeBaseId = knowledgeBaseId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getUserId() {

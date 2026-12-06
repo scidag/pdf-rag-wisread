@@ -7,6 +7,8 @@ import com.wisread.repository.ConversationRepository;
 import com.wisread.repository.DocumentRepository;
 import com.wisread.repository.ProjectRepository;
 import com.wisread.service.impl.ProjectServiceImpl;
+import com.wisread.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +47,13 @@ class ProjectServiceTest {
                 documentRepository,
                 conversationRepository
         );
+        // 项目写路径经 TenantContext.require() 取租户/空间；单测注入上下文，结束清理防线程复用串数据
+        TenantContext.set(new TenantContext.WorkspaceContext(1L, 100L, 200L, "OWNER"));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     @Test

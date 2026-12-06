@@ -1,6 +1,8 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.entity.Message;
+import com.wisread.quota.QuotaService;
 import com.wisread.service.impl.QueryRewriteServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,13 +27,16 @@ class QueryRewriteServiceTest {
     private TokenCounter tokenCounter;
 
     @Mock
-    private UsageLogService usageLogService;
+    private QuotaService quotaService;
+
+    @Mock
+    private ConfigService configService;
 
     private QueryRewriteServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new QueryRewriteServiceImpl(chatModel, tokenCounter, usageLogService, "qwen-test");
+        service = new QueryRewriteServiceImpl(chatModel, tokenCounter, quotaService, configService, "qwen-test");
         ReflectionTestUtils.setField(service, "skipWithoutPronoun", true);
     }
 

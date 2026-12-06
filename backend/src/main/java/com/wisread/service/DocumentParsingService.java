@@ -1,5 +1,6 @@
 package com.wisread.service;
 
+import com.wisread.model.ChunkingParams;
 import com.wisread.model.DocumentParsingResult;
 
 /**
@@ -18,5 +19,14 @@ public interface DocumentParsingService {
      * @param fileType 文档类型值，如 pdf/docx/xlsx/txt/md；老数据为 null 时按 PDF 处理
      * @return 解析结果，包含待分块的定位片段和文档定位单位总数
      */
-    DocumentParsingResult parse(byte[] bytes, String fileType);
+    default DocumentParsingResult parse(byte[] bytes, String fileType) {
+        return parse(bytes, fileType, null);
+    }
+
+    /**
+     * 带参数版本：targetTokens/maxUnitsPerSegment 来自配置中心 A5（a5_chunking_params，
+     * Tenant/KB/Project 层级），由调用方（文档处理流水线）从父文档行解析后传入；
+     * {@code params} 为 null 时使用内置默认。
+     */
+    DocumentParsingResult parse(byte[] bytes, String fileType, ChunkingParams params);
 }

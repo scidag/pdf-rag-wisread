@@ -23,7 +23,10 @@ import com.wisread.repository.KnowledgeBaseRepository;
 import com.wisread.repository.MessageRepository;
 import com.wisread.repository.ProjectRepository;
 import com.wisread.service.KnowledgeVectorIndexingService;
+import com.wisread.tenant.TenantContext;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +50,8 @@ import java.util.Map;
  */
 @Service
 public class ConversationServiceImpl implements ConversationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConversationServiceImpl.class);
 
     private final ConversationRepository conversationRepository;
     private final ProjectRepository projectRepository;
@@ -95,6 +100,10 @@ public class ConversationServiceImpl implements ConversationService {
 
         Conversation conversation = new Conversation();
         conversation.setUserId(userId);
+        // SaaS 阶段一：HTTP 写路径从请求上下文取租户/空间并显式落库（tenant_id 亦有拦截器兜底）
+        TenantContext.WorkspaceContext context = TenantContext.require();
+        conversation.setTenantId(context.tenantId());
+        conversation.setWorkspaceId(context.workspaceId());
         conversation.setProjectId(project.getId());
         conversation.setKnowledgeBaseId(request.knowledgeBaseId());
         // 标题缺省值，保证前端列表有可读名称
@@ -102,6 +111,8 @@ public class ConversationServiceImpl implements ConversationService {
                 ? "新会话"
                 : request.title());
         conversationRepository.insert(conversation);
+        log.info("会话创建完成 conversationId={} userId={} projectId={} workspaceId={}",
+                conversation.getId(), userId, project.getId(), conversation.getWorkspaceId());
         return toResponse(conversation);
     }
 
@@ -186,7 +197,7 @@ public class ConversationServiceImpl implements ConversationService {
      *
      * <p>做什么：先按“未删除”查询，命中即通过（ARCHIVED 允许绑定，归档库的
      * 既有会话可继续问答）；未命中时区分“已软删除”（404，提示可恢复）与
-     * “不存在/越权”（403，避免向非归属者泄露知识库存在性）。
+     * “不存在/越权”（v3.1 策略：统一 404，不向非归属者泄露资源存在性）。
      */
     private KnowledgeBase requireBindableKnowledgeBase(Long userId, Long knowledgeBaseId) {
         return knowledgeBaseRepository.findByUserIdAndIdAndDeletedAtIsNull(userId, knowledgeBaseId)
@@ -195,7 +206,8 @@ public class ConversationServiceImpl implements ConversationService {
                             .isPresent()) {
                         throw new ApiException(HttpStatus.NOT_FOUND, "知识库不存在或已删除");
                     }
-                    throw new ApiException(HttpStatus.FORBIDDEN, "无权访问该知识库");
+                    // 越权访问统一 404，避免泄露资源存在性
+                    throw new ApiException(HttpStatus.NOT_FOUND, "resource not found");
                 });
     }
 

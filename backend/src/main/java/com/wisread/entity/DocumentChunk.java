@@ -24,6 +24,12 @@ public class DocumentChunk {
 
     private Long userId; // 所属用户ID（users.id），用于权限隔离与按用户检索
 
+    private Long projectId; // 所属项目ID（projects.id）（SaaS 阶段一）
+
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private Integer chunkIndex; // 分块在文档中的顺序序号，从 0 开始
 
     private String content; // 分块对应的原文文本内容，即被检索与展示的片段
@@ -59,6 +65,30 @@ public class DocumentChunk {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getProjectId() {
+        return projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Integer getChunkIndex() {

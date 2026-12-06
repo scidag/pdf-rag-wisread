@@ -1,5 +1,6 @@
 package com.wisread.service;
 
+import com.wisread.model.ChunkingParams;
 import com.wisread.model.PageText;
 import com.wisread.model.TextChunk;
 
@@ -26,5 +27,13 @@ public interface ChunkingService {
      * @param nextChunkIndex 全局分块序号起点，用于保证跨页分块时索引连续
      * @return 本页产生的文本块列表（页面无文本时返回空列表）
      */
-    List<TextChunk> splitPage(PageText page, int nextChunkIndex);
+    default List<TextChunk> splitPage(PageText page, int nextChunkIndex) {
+        return splitPage(page, nextChunkIndex, null);
+    }
+
+    /**
+     * 带参数版本：min/max/overlap 等来自配置中心 A5（a5_chunking_params，Tenant/KB/Project 层级），
+     * 由调用方（文档处理流水线）从父文档行解析后传入；{@code params} 为 null 时使用内置默认。
+     */
+    List<TextChunk> splitPage(PageText page, int nextChunkIndex, ChunkingParams params);
 }

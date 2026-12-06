@@ -1,6 +1,7 @@
 package com.wisread.service.impl;
 
 import com.wisread.exception.ApiException;
+import com.wisread.model.ChunkingParams;
 import com.wisread.model.DocumentParsingResult;
 import com.wisread.model.DocumentType;
 import com.wisread.model.PageText;
@@ -43,9 +44,6 @@ import java.util.List;
 @Service
 public class DocumentParsingServiceImpl implements DocumentParsingService {
 
-    private static final int TARGET_TOKENS = 350;
-    private static final int MAX_UNITS_PER_SEGMENT = 120;
-
     private final PdfParsingService pdfParsingService;
     private final TokenCounter tokenCounter;
 
@@ -54,13 +52,19 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
         this.tokenCounter = tokenCounter;
     }
 
-    public DocumentParsingResult parse(byte[] bytes, String fileType) {
+    /**
+     * 解析文档：targetTokens/maxUnitsPerSegment 来自配置中心 A5（a5_chunking_params，
+     * Tenant/KB/Project 层级），由调用方（文档处理流水线）从父文档行解析后传入。
+     */
+    public DocumentParsingResult parse(byte[] bytes, String fileType, ChunkingParams params) {
+        // 参数兜底：未传时使用内置默认（与 V13 种子一致）
+        ChunkingParams chunkingParams = params == null ? ChunkingParams.defaults() : params;
         DocumentType type = DocumentType.fromValueOrDefault(fileType);
         return switch (type) {
             case PDF -> parsePdf(bytes);
-            case DOCX -> parseDocx(bytes);
-            case XLSX -> parseXlsx(bytes);
-            case TXT, MD -> parseText(bytes);
+            case DOCX -> parseDocx(bytes, chunkingParams);
+            case XLSX -> parseXlsx(bytes, chunkingParams);
+            case TXT, MD -> parseText(bytes, chunkingParams);
         };
     }
 
@@ -71,7 +75,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
         return new DocumentParsingResult(segments, segments.size());
     }
 
-    private DocumentParsingResult parseDocx(byte[] bytes) {
+    private DocumentParsingResult parseDocx(byte[] bytes, ChunkingParams params) {
         try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             List<String> blocks = new ArrayList<>();
             for (IBodyElement element : document.getBodyElements()) {
@@ -90,7 +94,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
                     }
                 }
             }
-            return new DocumentParsingResult(groupUnits(blocks, "段落"), blocks.size());
+            return new DocumentParsingResult(groupUnits(blocks, "段落", params), blocks.size());
         } catch (ApiException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -98,7 +102,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
         }
     }
 
-    private DocumentParsingResult parseXlsx(byte[] bytes) {
+    private DocumentParsingResult parseXlsx(byte[] bytes, ChunkingParams params) {
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             DataFormatter formatter = new DataFormatter();
             FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();
@@ -124,7 +128,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
 
                     int rowNumber = rowIndex + 1;
                     int rowTokens = tokenCounter.count(rowText);
-                    if (block.length() > 0 && blockTokens + rowTokens > TARGET_TOKENS) {
+                    if (block.length() > 0 && blockTokens + rowTokens > params.targetTokens()) {
                         segments.add(new PageText(startRow, endRow, label, block.toString().trim()));
                         block = new StringBuilder();
                         blockTokens = 0;
@@ -149,7 +153,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
         }
     }
 
-    private DocumentParsingResult parseText(byte[] bytes) {
+    private DocumentParsingResult parseText(byte[] bytes, ChunkingParams params) {
         String text = decode(bytes);
         String[] rawLines = text.split("\\r?\\n", -1);
         List<String> lines = new ArrayList<>();
@@ -158,13 +162,14 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
                 lines.add(line.strip());
             }
         }
-        return new DocumentParsingResult(groupUnits(lines, "行"), lines.size());
+        return new DocumentParsingResult(groupUnits(lines, "行", params), lines.size());
     }
 
     /**
      * 把段落/行等基本单元聚合成目标大小的定位片段，返回定位范围。
+     * targetTokens/maxUnitsPerSegment 来自配置中心 A5。
      */
-    private List<PageText> groupUnits(List<String> units, String label) {
+    private List<PageText> groupUnits(List<String> units, String label, ChunkingParams params) {
         List<PageText> segments = new ArrayList<>();
         StringBuilder block = new StringBuilder();
         int blockTokens = 0;
@@ -175,7 +180,7 @@ public class DocumentParsingServiceImpl implements DocumentParsingService {
             String unit = units.get(i);
             int unitTokens = tokenCounter.count(unit);
             if (block.length() > 0
-                    && (blockTokens + unitTokens > TARGET_TOKENS || i - start + 1 >= MAX_UNITS_PER_SEGMENT)) {
+                    && (blockTokens + unitTokens > params.targetTokens() || i - start + 1 >= params.maxUnitsPerSegment())) {
                 segments.add(new PageText(start, end, label, block.toString().trim()));
                 block = new StringBuilder();
                 blockTokens = 0;

@@ -69,6 +69,10 @@ logging:
     level: "%5p [traceId=%X{traceId:-}]"
 
 wisread:
+  # 内部服务接口（需求文档 14.4）：租户端/平台端经服务间令牌调用文档重试、KB 级联、A13 重建等操作。
+  # 默认空 = 内部接口全部禁用（401）；生产经环境变量注入强随机令牌，且网关屏蔽 /internal/** 公网访问。
+  internal-api:
+    token: ${INTERNAL_API_TOKEN:}
   jwt:
     # 双密钥：current 签发+校验；previous 仅校验（密钥无感轮换，FR-4）
     secret-current: ${JWT_SECRET_CURRENT:wisread-dev-secret-change-me-please-32bytes}
@@ -101,6 +105,14 @@ wisread:
   ratelimit:
     auth-per-minute: 10
     refresh-per-minute: 30
+  mail:
+    # 邮箱验证码发信（SaaS 阶段一）：dev-mode=true 时不真实发信，验证码仅打日志
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:}
+    dev-mode: ${WISREAD_MAIL_DEV_MODE:true}
   cors:
     allowed-origins: ${WISREAD_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
   minio:

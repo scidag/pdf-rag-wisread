@@ -30,6 +30,10 @@ public class KnowledgeBase {
     @TableId(type = IdType.AUTO)
     private Long id; // 主键ID，自增
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private Long userId; // 知识库拥有者ID（users.id）
 
     private String name; // 知识库名称
@@ -64,6 +68,22 @@ public class KnowledgeBase {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getUserId() {

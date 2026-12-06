@@ -21,6 +21,10 @@ public class Project {
 
     private Long userId; // 项目拥有者ID（users.id）
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private String name; // 项目名称
 
     private String description; // 项目描述
@@ -43,6 +47,22 @@ public class Project {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public String getName() {

@@ -65,9 +65,20 @@
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
             <version>${mybatis-plus.version}</version>
         </dependency>
+        <!-- 3.5.9+ 起 TenantLine/Pagination 等 jsqlparser 插件拆分到独立构件，租户拦截器必需 -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <!-- 邮箱验证码发信（SaaS 阶段一）：wisread.mail.dev-mode=true 时不真实发信 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
         <dependency>
             <!-- 认证限流本地兜底（FR-9）：Redis 不可用时降级为单实例固定窗口 -->

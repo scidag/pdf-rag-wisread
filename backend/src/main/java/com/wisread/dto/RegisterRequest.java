@@ -21,6 +21,9 @@ public record RegisterRequest(
         // 登录密码；不能为空，长度 8~64 个字符
         @NotBlank(message = "密码不能为空")
         @Size(min = 8, max = 64, message = "密码长度需为 8~64 位，可包含字母、数字和符号")
-        String password
+        String password,
+        // 邮箱验证码（SaaS 阶段一必填）；注册前经 POST /api/v1/auth/email/code 获取
+        @NotBlank(message = "邮箱验证码不能为空")
+        String emailCode
 ) {
 }

@@ -22,6 +22,29 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /**
+     * 处理配额超限异常 {@link QuotaExceededException}。
+     * 映射为 HTTP 429，按需求文档 10.5 返回结构化错误体：
+     * 错误码 + 超限维度 + 已用量 + 上限 + 提示消息 + 恢复/重置时间。
+     * Spring 会优先匹配子类异常的 @ExceptionHandler，不会落入 ApiException 分支。
+     */
+    @ExceptionHandler(QuotaExceededException.class)
+    public ResponseEntity<QuotaExceededResponse> handleQuotaExceeded(
+            QuotaExceededException exception, HttpServletRequest request) {
+        log.warn("配额超限拒绝 path={} quotaKey={} used={} limit={} period={} resetTime={}",
+                request.getRequestURI(), exception.getQuotaKey(), exception.getUsed(),
+                exception.getLimit(), exception.getPeriod(), exception.getResetTime());
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(new QuotaExceededResponse(
+                        QuotaExceededResponse.CODE_QUOTA_EXCEEDED,
+                        exception.getQuotaKey(),
+                        exception.getUsed(),
+                        exception.getLimit(),
+                        exception.getMessage(),
+                        exception.getResetTime()));
+    }
+
+    /**
      * 处理业务异常 {@link ApiException}。
      * 直接采用异常中携带的 HTTP 状态码与消息返回，体现业务自定义错误。
      */

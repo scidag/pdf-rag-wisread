@@ -1,5 +1,6 @@
 package com.wisread.service;
 
+import com.wisread.entity.Document;
 import com.wisread.model.ChunkSearchResult;
 import com.wisread.model.TextChunk;
 
@@ -14,16 +15,16 @@ public interface VectorIndexingService {
 
     /**
      * 将分块文本及其对应向量批量写入向量库。
+     * SaaS 阶段一：chunk 行的 tenant_id/workspace_id/project_id 从父 {@link Document} 行取，
+     * 保证异步/定时等无上下文链路也能正确落租户字段。
      *
-     * @param documentId  所属文档 ID
-     * @param userId      所属用户 ID（用于数据隔离）
-     * @param chunks      文本块列表（与 embeddings 一一对应）
-     * @param embeddings  向量列表（与 chunks 一一对应）
+     * @param document     所属文档实体（需已从库中加载，携带租户/空间/项目字段）
+     * @param chunks       文本块列表（与 embeddings 一一对应）
+     * @param embeddings   向量列表（与 chunks 一一对应）
      * @param modelVersion 生成这些向量所用的 Embedding 模型版本，便于后续模型升级时区分旧向量
      */
     void saveChunks(
-            Long documentId,
-            Long userId,
+            Document document,
             List<TextChunk> chunks,
             List<float[]> embeddings,
             String modelVersion
@@ -38,6 +39,8 @@ public interface VectorIndexingService {
 
     /**
      * 在指定项目下执行带内容的向量相似度检索。
+     * SaaS 阶段一：WHERE 增加 dc.tenant_id/dc.workspace_id pre-filter，
+     * 取值优先用 TenantContext，缺失时按 userId 回退（用户默认空间）推导。
      *
      * @param userId          用户 ID，限定只检索该用户的数据
      * @param projectId       项目 ID，限定只检索该项目下文档

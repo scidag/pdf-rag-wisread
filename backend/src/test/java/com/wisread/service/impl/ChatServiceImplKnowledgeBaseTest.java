@@ -1,5 +1,6 @@
 package com.wisread.service.impl;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.dto.ChatRequest;
 import com.wisread.dto.SourceResponse;
 import com.wisread.entity.AnswerSource;
@@ -20,10 +21,10 @@ import com.wisread.service.CitationParsingService;
 import com.wisread.service.EmbeddingService;
 import com.wisread.service.KnowledgeBaseService;
 import com.wisread.service.KnowledgeRagOrchestrator;
+import com.wisread.quota.QuotaService;
 import com.wisread.service.QueryRewriteService;
 import com.wisread.service.RerankService;
 import com.wisread.service.TokenCounter;
-import com.wisread.service.UsageLogService;
 import com.wisread.service.UserMemoryExtractionService;
 import com.wisread.service.UserMemoryService;
 import com.wisread.service.VectorIndexingService;
@@ -57,6 +58,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -111,7 +113,10 @@ class ChatServiceImplKnowledgeBaseTest {
     private TokenCounter tokenCounter;
 
     @Mock
-    private UsageLogService usageLogService;
+    private ConfigService configService;
+
+    @Mock
+    private QuotaService quotaService;
 
     @Mock
     private ChatLogService chatLogService;
@@ -152,7 +157,8 @@ class ChatServiceImplKnowledgeBaseTest {
                 queryRewriteService,
                 citationParsingService,
                 tokenCounter,
-                usageLogService,
+                configService,
+                quotaService,
                 chatLogService,
                 "test-model",
                 chatModel,
@@ -168,6 +174,8 @@ class ChatServiceImplKnowledgeBaseTest {
                 new SimpleMeterRegistry(),
                 Runnable::run // executor 同步执行
         );
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
     }
 
     // ===== 测试数据构造 =====
@@ -224,7 +232,8 @@ class ChatServiceImplKnowledgeBaseTest {
             ReflectionTestUtils.setField(message, "id", MESSAGE_IDS.incrementAndGet());
             return 1;
         });
-        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID))).thenReturn("改写后的问题");
+        // rewrite 新签名携带租户/空间/知识库归属（单测会话行未设置租户列 → 传 null）
+        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID), any(), any(), any())).thenReturn("改写后的问题");
         when(embeddingService.embed(anyList(), eq(USER_ID))).thenReturn(List.of(new float[]{0.1f, 0.2f}));
     }
 

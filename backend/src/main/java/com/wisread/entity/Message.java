@@ -19,6 +19,10 @@ public class Message {
     @TableId(type = IdType.AUTO)
     private Long id; // 主键ID，自增
 
+    private Long tenantId; // 租户ID（SaaS 阶段一，经父级会话推导，服务层显式赋值）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一，经父级会话推导，服务层显式赋值）
+
     private Long conversationId; // 所属会话ID（conversations.id）
 
     private String role; // 消息角色，如 user(用户提问)、assistant(系统回答)，对应 model.Role 的取值
@@ -32,6 +36,22 @@ public class Message {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getConversationId() {

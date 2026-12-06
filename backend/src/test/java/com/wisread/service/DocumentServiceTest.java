@@ -1,12 +1,16 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.entity.Document;
 import com.wisread.entity.Project;
 import com.wisread.exception.ApiException;
+import com.wisread.quota.QuotaService;
 import com.wisread.repository.DocumentJobRepository;
 import com.wisread.repository.DocumentRepository;
 import com.wisread.repository.ProjectRepository;
 import com.wisread.service.impl.DocumentServiceImpl;
+import com.wisread.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
@@ -45,6 +50,12 @@ class DocumentServiceTest {
     @Mock
     private DocumentProcessingService documentProcessingService;
 
+    @Mock
+    private ConfigService configService;
+
+    @Mock
+    private QuotaService quotaService;
+
     private DocumentService documentService;
 
     private static final Long USER_ID = 1L;
@@ -57,8 +68,21 @@ class DocumentServiceTest {
                 documentJobRepository,
                 projectRepository,
                 minioStorageService,
-                documentProcessingService
+                documentProcessingService,
+                configService,
+                quotaService
         );
+        // 上传写路径经 TenantContext.require() 取租户/空间（A 类配置与配额预检维度），
+        // 单测直接注入上下文，结束清理防线程复用串数据
+        TenantContext.set(new TenantContext.WorkspaceContext(USER_ID, 100L, 200L, "OWNER"));
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any())).thenReturn(null);
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     private void mockProjectOwned() {

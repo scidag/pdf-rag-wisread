@@ -24,6 +24,10 @@ public class UserMemory {
 
     private Long userId; // 归属用户ID（users.id），所有查询必须带此条件
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private String content; // 记忆内容（独立完整、脱离上下文可理解的一句话）
 
     private String category; // FACT=事实偏好 / GOAL=目标任务 / CONTEXT=背景约束
@@ -48,6 +52,14 @@ public class UserMemory {
 
     public Long getUserId() {
         return userId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
     }
 
     public String getContent() {
@@ -88,6 +100,14 @@ public class UserMemory {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public void setContent(String content) {

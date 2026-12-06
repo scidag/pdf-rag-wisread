@@ -28,4 +28,13 @@ public interface CitationParsingService {
      * @return 经过校验、可在前端展示的引用来源列表
      */
     List<SourceResponse> parseAndValidate(String answer, List<ChunkSearchResult> retrievedChunks);
+
+    /**
+     * 同 {@link #parseAndValidate(String, List)}，并支持 A17 引用片段长度的 KB 级覆盖
+     * （SaaS 阶段二）：知识库链传入 knowledgeBaseId 走 KB 层级读取；未传（项目链）
+     * 走租户级读取。片段长度来自 a17_citation_snippet_length，读取失败回退内置默认 120。
+     *
+     * @param knowledgeBaseId 知识库 id（可空；空表示项目链，仅租户级覆盖生效）
+     */
+    List<SourceResponse> parseAndValidate(String answer, List<ChunkSearchResult> retrievedChunks, Long knowledgeBaseId);
 }

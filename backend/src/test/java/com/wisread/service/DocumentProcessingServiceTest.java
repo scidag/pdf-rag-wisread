@@ -1,5 +1,6 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.entity.Document;
 import com.wisread.entity.DocumentJob;
 import com.wisread.repository.DocumentJobRepository;
@@ -18,6 +19,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,6 +50,9 @@ class DocumentProcessingServiceTest {
     @Mock
     private MinioStorageService minioStorageService;
 
+    @Mock
+    private ConfigService configService;
+
     private DocumentProcessingServiceImpl service;
 
     @BeforeEach
@@ -61,9 +66,13 @@ class DocumentProcessingServiceTest {
                 embeddingService,
                 vectorIndexingService,
                 minioStorageService,
+                configService,
                 "test-embedding"
         );
         ReflectionTestUtils.setField(service, "runTimeoutMs", 600_000L);
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any())).thenReturn(null);
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
     }
 
     @Test
@@ -92,7 +101,8 @@ class DocumentProcessingServiceTest {
         ReflectionTestUtils.setField(job, "id", 2L);
         job.setDocumentId(10L);
         job.setStatus("PENDING");
-        job.setAttempt(2);
+        // A4 接线后：最大尝试次数 = 1 次首次 + 自动重试上限（未配置时内置兜底 2）→ attempt=3 才判失败
+        job.setAttempt(3);
 
         when(documentJobRepository.findPendingOlderThan(any())).thenReturn(List.of(job));
         when(documentJobRepository.findRunningOlderThan(any())).thenReturn(List.of());

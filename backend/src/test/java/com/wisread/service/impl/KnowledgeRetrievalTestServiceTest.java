@@ -79,7 +79,9 @@ class KnowledgeRetrievalTestServiceTest {
                 embeddingService,
                 queryRewriteService,
                 citationParsingService,
-                chatModel
+                chatModel,
+                // 配置中心传 null：loadParams/resolveSnippetLength 内部 catch 后回退库配置与内置默认
+                null
         );
     }
 
@@ -117,7 +119,7 @@ class KnowledgeRetrievalTestServiceTest {
     private void stubAnswer(String answer) {
         when(chatModel.call(any(Prompt.class))).thenReturn(
                 new ChatResponse(List.of(new Generation(new AssistantMessage(answer)))));
-        when(citationParsingService.parseAndValidate(eq(answer), anyList())).thenReturn(List.of(
+        when(citationParsingService.parseAndValidate(eq(answer), anyList(), eq(KB_ID))).thenReturn(List.of(
                 new SourceResponse(1, 1L, 601L, "kb文档.pdf", 2, 3, "页", "知识库片段1")));
     }
 
@@ -193,7 +195,7 @@ class KnowledgeRetrievalTestServiceTest {
         assertThat(response.citations()).isEmpty();
         // 拒答时不调用答案生成
         verify(chatModel, never()).call(any(Prompt.class));
-        verify(citationParsingService, never()).parseAndValidate(anyString(), anyList());
+        verify(citationParsingService, never()).parseAndValidate(anyString(), anyList(), eq(KB_ID));
         assertThat(response.timings().answerMs()).isEqualTo(0L);
     }
 

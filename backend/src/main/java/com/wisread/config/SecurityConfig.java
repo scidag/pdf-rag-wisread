@@ -59,12 +59,17 @@ public class SecurityConfig {
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout",
+                                "/api/v1/auth/email/code",
                                 "/api/v1/health",
                                 "/actuator/health",
                                 "/actuator/prometheus",
                                 "/error"
                         ).permitAll() // 认证与探活接口允许匿名访问
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN") // 管理后台仅限管理员
+                        // 内部服务接口（14.4）：放行 Spring Security（无用户会话），由
+                        // InternalApiController 的 X-Internal-Token 服务间令牌校验把关，
+                        // 且默认禁用（令牌未配置一律 401）；部署上网关应屏蔽 /internal/**
+                        .requestMatchers("/internal/**").permitAll()
                         .anyRequest().authenticated() // 其余接口均需登录
                 )
                 .exceptionHandling(handling -> handling

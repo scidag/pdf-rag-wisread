@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HeuristicKnowledgeRetrievalGraderTest {
 
     private final KnowledgeRetrievalGrader grader =
-            new HeuristicKnowledgeRetrievalGrader(3, 0.05, 0.5, 10);
+            // 配置中心传 null：resolveSufficiencyParams/loadParams 内部 catch 后回退 yml 兜底与库配置
+            new HeuristicKnowledgeRetrievalGrader(3, 0.05, 0.5, 10, null);
 
     // 构造一条命中（距离可变，其余字段随意）
     private ChunkSearchResult hit(long chunkId, double distance) {
@@ -84,7 +85,7 @@ class HeuristicKnowledgeRetrievalGraderTest {
         // top1 similarity == 弱命中线时严格不小于，不触发 WEAK_TOP_HIT。
         // 边界值用二进制浮点可精确表示的数（线 0.5 = 0.4 + 0.1，sim 0.5 = 1 - 0.5），
         // 避免类似 1 - 0.55 = 0.4499...9 的浮点误差把"恰好在线上"误判为弱命中
-        KnowledgeRetrievalGrader exactGrader = new HeuristicKnowledgeRetrievalGrader(3, 0.1, 0.5, 10);
+        KnowledgeRetrievalGrader exactGrader = new HeuristicKnowledgeRetrievalGrader(3, 0.1, 0.5, 10, null);
         GradeResult result = exactGrader.grade(
                 List.of(hit(1, 0.5), hit(2, 0.60), hit(3, 0.70)), kb(3, 0.4), 100);
 

@@ -72,7 +72,9 @@ class KnowledgeRetrievalTestServiceOrchestratorTest {
                 embeddingService,
                 queryRewriteService,
                 citationParsingService,
-                chatModel
+                chatModel,
+                // 配置中心传 null：loadParams/resolveSnippetLength 内部 catch 后回退库配置与内置默认
+                null
         );
     }
 
@@ -113,7 +115,7 @@ class KnowledgeRetrievalTestServiceOrchestratorTest {
         String answer = "依据 [1] 的回答";
         when(chatModel.call(any(Prompt.class))).thenReturn(
                 new ChatResponse(List.of(new Generation(new AssistantMessage(answer)))));
-        when(citationParsingService.parseAndValidate(eq(answer), anyList())).thenReturn(List.of());
+        when(citationParsingService.parseAndValidate(eq(answer), anyList(), eq(KB_ID))).thenReturn(List.of());
 
         KnowledgeRetrievalTestResponse response =
                 testService.test(USER_ID, KB_ID, new KnowledgeRetrievalTestRequest(QUESTION));
@@ -154,7 +156,7 @@ class KnowledgeRetrievalTestServiceOrchestratorTest {
         assertThat(response.recall()).isEmpty();
         assertThat(response.iterations()).isEmpty();
         verify(chatModel, never()).call(any(Prompt.class));
-        verify(citationParsingService, never()).parseAndValidate(any(), anyList());
+        verify(citationParsingService, never()).parseAndValidate(any(), anyList(), eq(KB_ID));
         assertThat(response.timings().answerMs()).isEqualTo(0L);
     }
 
@@ -172,7 +174,7 @@ class KnowledgeRetrievalTestServiceOrchestratorTest {
         String answer = "依据 [1] 的回答";
         when(chatModel.call(any(Prompt.class))).thenReturn(
                 new ChatResponse(List.of(new Generation(new AssistantMessage(answer)))));
-        when(citationParsingService.parseAndValidate(eq(answer), anyList())).thenReturn(List.of());
+        when(citationParsingService.parseAndValidate(eq(answer), anyList(), eq(KB_ID))).thenReturn(List.of());
 
         KnowledgeRetrievalTestResponse response =
                 testService.test(USER_ID, KB_ID, new KnowledgeRetrievalTestRequest(QUESTION));

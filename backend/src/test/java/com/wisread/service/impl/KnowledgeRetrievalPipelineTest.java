@@ -40,7 +40,8 @@ class KnowledgeRetrievalPipelineTest {
         // similarityThreshold=0.8 → 距离阈值 0.2：0.1 保留，0.25 丢弃
         List<ChunkSearchResult> result = KnowledgeRetrievalPipeline.filterAndTruncate(
                 List.of(hit(1L, 0.1), hit(2L, 0.25)),
-                knowledgeBase(10, 0.8, false, null));
+                knowledgeBase(10, 0.8, false, null),
+                new KnowledgeRetrievalPipeline.RetrievalParams(10, 0.8, false, null));
 
         assertThat(result).extracting(ChunkSearchResult::chunkId).containsExactly(1L);
         assertThat(result.get(0).filename()).isEqualTo("kb文档.pdf");
@@ -54,7 +55,8 @@ class KnowledgeRetrievalPipelineTest {
     void filterAndTruncateKeepsAllWhenThresholdMissing() {
         List<ChunkSearchResult> result = KnowledgeRetrievalPipeline.filterAndTruncate(
                 List.of(hit(1L, 0.1), hit(2L, 0.9)),
-                knowledgeBase(10, null, false, null));
+                knowledgeBase(10, null, false, null),
+                new KnowledgeRetrievalPipeline.RetrievalParams(10, null, false, null));
 
         assertThat(result).extracting(ChunkSearchResult::chunkId).containsExactly(1L, 2L);
     }
@@ -63,7 +65,8 @@ class KnowledgeRetrievalPipelineTest {
     void filterAndTruncateTruncatesToRerankKWhenEnabled() {
         List<ChunkSearchResult> result = KnowledgeRetrievalPipeline.filterAndTruncate(
                 List.of(hit(1L, 0.1), hit(2L, 0.2), hit(3L, 0.3)),
-                knowledgeBase(10, 0.5, true, 2));
+                knowledgeBase(10, 0.5, true, 2),
+                new KnowledgeRetrievalPipeline.RetrievalParams(10, 0.5, true, 2));
 
         assertThat(result).extracting(ChunkSearchResult::chunkId).containsExactly(1L, 2L);
     }
@@ -72,12 +75,14 @@ class KnowledgeRetrievalPipelineTest {
     void filterAndTruncateIgnoresRerankKWhenDisabledOrOverflow() {
         KnowledgeBase disabled = knowledgeBase(10, 0.5, false, 1);
         List<ChunkSearchResult> notTruncated = KnowledgeRetrievalPipeline.filterAndTruncate(
-                List.of(hit(1L, 0.1), hit(2L, 0.2)), disabled);
+                List.of(hit(1L, 0.1), hit(2L, 0.2)), disabled,
+                new KnowledgeRetrievalPipeline.RetrievalParams(10, 0.5, false, 1));
         assertThat(notTruncated).extracting(ChunkSearchResult::chunkId).containsExactly(1L, 2L);
 
         KnowledgeBase overflow = knowledgeBase(10, 0.5, true, 5);
         List<ChunkSearchResult> rerankKOversized = KnowledgeRetrievalPipeline.filterAndTruncate(
-                List.of(hit(1L, 0.1), hit(2L, 0.2)), overflow);
+                List.of(hit(1L, 0.1), hit(2L, 0.2)), overflow,
+                new KnowledgeRetrievalPipeline.RetrievalParams(10, 0.5, true, 5));
         assertThat(rerankKOversized).extracting(ChunkSearchResult::chunkId).containsExactly(1L, 2L);
     }
 }

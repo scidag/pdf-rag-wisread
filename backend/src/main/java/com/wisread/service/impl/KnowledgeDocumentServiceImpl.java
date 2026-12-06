@@ -1,5 +1,8 @@
 package com.wisread.service.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.wisread.configcenter.ConfigKeyRegistry;
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.dto.KnowledgeChunkPageResponse;
 import com.wisread.dto.KnowledgeChunkResponse;
 import com.wisread.dto.KnowledgeDocumentBatchItemResponse;
@@ -9,12 +12,15 @@ import com.wisread.entity.KnowledgeDocument;
 import com.wisread.exception.ApiException;
 import com.wisread.model.DocumentType;
 import com.wisread.model.KnowledgeChunkView;
+import com.wisread.quota.QuotaDefaults;
+import com.wisread.quota.QuotaService;
 import com.wisread.repository.KnowledgeDocumentRepository;
 import com.wisread.service.KnowledgeBaseService;
 import com.wisread.service.KnowledgeDocumentProcessingService;
 import com.wisread.service.KnowledgeDocumentService;
 import com.wisread.service.KnowledgeVectorIndexingService;
 import com.wisread.service.MinioStorageService;
+import com.wisread.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -33,10 +39,12 @@ import java.util.concurrent.RejectedExecutionException;
  *
  * <p>实现要点：
  * <ul>
- *   <li>上传入口：归属校验 → 库状态校验（ARCHIVED 禁止上传）→ 文件类型/大小/文件头校验 →
+ *   <li>上传入口：归属校验 → 库状态校验（ARCHIVED 禁止上传）→ 文件类型/大小/A18 白名单校验 →
+ *       配额预检（document_count/storage_bytes/embedding_tokens，需求文档 10.4）→
  *       MinIO 存储（key 前缀 knowledge/，含 userId/kbId/uuid 防重名）→ 落库 UPLOADED →
  *       触发 {@link KnowledgeDocumentProcessingService} 异步处理。</li>
- *   <li>业务约束：支持 pdf/docx/xlsx/txt/md，单文件 ≤100MB，校验与错误消息全部中文。</li>
+ *   <li>业务约束（SaaS 阶段二走配置中心/配额引擎）：支持 pdf/docx/xlsx/txt/md，
+ *       A1 单文件大小上限（租户级）、A18 文件类型白名单（租户级），校验与错误消息全部中文。</li>
  *   <li>删除：同时清理 knowledge_chunks 向量与 MinIO 对象，避免孤儿数据；删除与查看不受归档限制。</li>
  * </ul>
  */
@@ -45,8 +53,8 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeDocumentServiceImpl.class);
 
-    // 单文件大小上限：100MB，超出返回 413
-    private static final long MAX_FILE_SIZE = 100L * 1024 * 1024;
+    // 单文件大小上限兜底（A1 配置缺失时；与 V13 种子 100MB 一致），超出返回 413
+    private static final long FALLBACK_MAX_FILE_SIZE = 100L * 1024 * 1024;
     // 切片分页默认每页条数
     private static final int DEFAULT_CHUNK_PAGE_SIZE = 20;
     // 切片分页每页条数上限
@@ -57,25 +65,32 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
     private final KnowledgeVectorIndexingService knowledgeVectorIndexingService;
     private final MinioStorageService minioStorageService;
     private final KnowledgeDocumentProcessingService knowledgeDocumentProcessingService;
+    private final ConfigService configService;
+    private final QuotaService quotaService;
 
     public KnowledgeDocumentServiceImpl(
             KnowledgeBaseService knowledgeBaseService,
             KnowledgeDocumentRepository knowledgeDocumentRepository,
             KnowledgeVectorIndexingService knowledgeVectorIndexingService,
             MinioStorageService minioStorageService,
-            KnowledgeDocumentProcessingService knowledgeDocumentProcessingService
+            KnowledgeDocumentProcessingService knowledgeDocumentProcessingService,
+            ConfigService configService,
+            QuotaService quotaService
     ) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.knowledgeDocumentRepository = knowledgeDocumentRepository;
         this.knowledgeVectorIndexingService = knowledgeVectorIndexingService;
         this.minioStorageService = minioStorageService;
         this.knowledgeDocumentProcessingService = knowledgeDocumentProcessingService;
+        this.configService = configService;
+        this.quotaService = quotaService;
     }
 
     /**
      * 上传文档（知识库知识入库的入口）。
      *
-     * <p>流程：归属校验 → 归档状态校验 → 文件非空/大小/扩展名/文件头校验 →
+     * <p>流程（需求文档 10.4 配额预检流程）：归属校验 → 归档状态校验 → 文件非空/大小（A1）/
+     * 扩展名白名单（A18）/文件头校验 → document_count/storage_bytes/embedding_tokens 配额预检 →
      * 存入 MinIO → 落库 KnowledgeDocument(UPLOADED) → 刷新知识库派生状态 → 触发异步处理。
      */
     @Override
@@ -92,9 +107,20 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "上传文件不能为空");
         }
-        // 文件大小上限
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "文件大小超过 100MB 限制");
+        // 写路径上下文：A 类配置与配额预检都按租户/空间维度读取
+        TenantContext.WorkspaceContext context = TenantContext.require();
+        Long tenantId = context.tenantId();
+        Long workspaceId = context.workspaceId();
+
+        // A1 单文件大小上限（租户级覆盖 → 平台默认；spring.servlet.multipart 全局 100MB 上限仍生效，
+        // 此处做租户级更严限制；需求文档 5.2：超限返回 413）
+        Long a1Limit = configService.getLong(tenantId, ConfigKeyRegistry.A1_UPLOAD_FILE_MAX_BYTES.configKey());
+        long maxFileSize = a1Limit != null ? a1Limit : FALLBACK_MAX_FILE_SIZE;
+        if (file.getSize() > maxFileSize) {
+            log.warn("知识库文档上传超过 A1 大小上限 userId={} knowledgeBaseId={} filename={} size={}B limit={}B",
+                    userId, kbId, file.getOriginalFilename(), file.getSize(), maxFileSize);
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE,
+                    "文件大小超过限制（单文件上限 " + maxFileSize + " 字节）");
         }
 
         // 先按扩展名识别支持的文档类型，避免把不支持的压缩包读进内存
@@ -102,6 +128,17 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
         if (documentType == null) {
             throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                     "不支持的文档类型，仅支持 pdf、docx、xlsx、txt、md");
+        }
+
+        // A18 上传文件类型白名单（租户级，平台允许子集已由护栏钳制；需求文档 5.19，超白名单返回 400）
+        JsonNode a18Whitelist = configService.getJson(tenantId,
+                ConfigKeyRegistry.A18_UPLOAD_FILE_TYPES.configKey());
+        if (a18Whitelist != null && a18Whitelist.isArray() && a18Whitelist.size() > 0
+                && !containsText(a18Whitelist, documentType.value())) {
+            log.warn("知识库文档上传类型不在 A18 白名单 userId={} knowledgeBaseId={} fileType={} allowed={}",
+                    userId, kbId, documentType.value(), a18Whitelist);
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "文件类型 ." + documentType.value() + " 不在允许范围内，允许类型：" + a18Whitelist);
         }
 
         byte[] bytes;
@@ -116,12 +153,23 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
                     "文件内容与 ." + documentType.value() + " 扩展名不符");
         }
 
+        // 配额预检（需求文档 10.4，MinIO 写入/落库前；embedding_tokens 为粗估值，仅预算拦截不写用量）
+        quotaService.checkQuota(tenantId, workspaceId, QuotaDefaults.KEY_DOCUMENT_COUNT, 1);
+        quotaService.checkQuota(tenantId, workspaceId, QuotaDefaults.KEY_STORAGE_BYTES, file.getSize());
+        // 粗估口径：1 token ≈ 2 字节（中英混合经验值），文件字节 / 2；精确 token 数解析后由 A3 校验、实际计量由 Embedding 落库
+        quotaService.checkQuota(tenantId, workspaceId, QuotaDefaults.KEY_EMBEDDING_TOKENS, file.getSize() / 2);
+        log.info("知识库文档上传配额预检通过 userId={} knowledgeBaseId={} tenantId={} workspaceId={} size={}B embeddingTokensRough={}",
+                userId, kbId, tenantId, workspaceId, file.getSize(), file.getSize() / 2);
+
         // 用 knowledge/userId/kbId/uuid 生成唯一对象键，避免文件名冲突
         String fileKey = "knowledge/" + userId + "/" + kbId + "/" + UUID.randomUUID() + documentType.extension();
         minioStorageService.putObject(fileKey, bytes, documentType.contentType());
 
         // 创建知识库文档记录，初始状态 UPLOADED（待处理）
+        // 租户隔离（SaaS 阶段一）：HTTP 写路径从 TenantContext 取 tenantId/workspaceId 落库
         KnowledgeDocument document = new KnowledgeDocument();
+        document.setTenantId(tenantId);
+        document.setWorkspaceId(workspaceId);
         document.setKnowledgeBaseId(kbId);
         document.setUserId(userId);
         document.setFilename(file.getOriginalFilename());
@@ -130,6 +178,8 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
         document.setFileType(documentType.value());
         document.setStatus(KnowledgeDocument.STATUS_UPLOADED);
         knowledgeDocumentRepository.insert(document);
+        log.info("知识库文档上传完成 documentId={} knowledgeBaseId={} userId={} workspaceId={} fileType={} size={}B status=UPLOADED",
+                document.getId(), kbId, userId, workspaceId, documentType.value(), bytes.length);
 
         // 立即刷新派生状态：存在 UPLOADED 文档时知识库状态派生为 PROCESSING
         knowledgeBaseService.refreshDerivedStatus(kbId);
@@ -269,6 +319,8 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
         knowledgeDocumentRepository.deleteById(documentId);
         // 删除后文档数/状态分布变化，刷新知识库派生状态
         knowledgeBaseService.refreshDerivedStatus(document.getKnowledgeBaseId());
+        log.info("知识库文档删除完成 documentId={} knowledgeBaseId={} userId={} workspaceId={}",
+                documentId, document.getKnowledgeBaseId(), userId, document.getWorkspaceId());
     }
 
     /**
@@ -292,11 +344,24 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
     }
 
     /**
-     * 校验知识库文档归属当前用户，防止越权访问；不存在或不属于该用户统一抛 403。
+     * 校验知识库文档归属当前用户，防止越权访问；不存在或不属于该用户统一抛
+     * 404（v3.1 安全策略：越权访问不返回 403，一律资源不存在口径，避免泄露存在性）。
      */
     private KnowledgeDocument findOwnedDocument(Long userId, Long documentId) {
         return knowledgeDocumentRepository.findByUserIdAndId(userId, documentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "无权访问该知识库"));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "resource not found"));
+    }
+
+    /**
+     * 判断 A18 白名单 JSON 数组是否包含指定文档类型（大小写不敏感）。
+     */
+    private boolean containsText(JsonNode arrayNode, String value) {
+        for (JsonNode item : arrayNode) {
+            if (value.equalsIgnoreCase(item.asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

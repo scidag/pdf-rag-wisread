@@ -1,6 +1,9 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.model.RetryRewriteResult;
+import com.wisread.quota.QuotaService;
+import com.wisread.quota.UsageRecord;
 import com.wisread.service.impl.QueryRewriteServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,9 +23,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,13 +47,16 @@ class QueryRewriteForRetryTest {
     private TokenCounter tokenCounter;
 
     @Mock
-    private UsageLogService usageLogService;
+    private QuotaService quotaService;
+
+    @Mock
+    private ConfigService configService;
 
     private QueryRewriteServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new QueryRewriteServiceImpl(chatModel, tokenCounter, usageLogService, "qwen-test");
+        service = new QueryRewriteServiceImpl(chatModel, tokenCounter, quotaService, configService, "qwen-test");
     }
 
     private void mockChatOutput(String output) {
@@ -68,7 +72,7 @@ class QueryRewriteForRetryTest {
 
         assertThat(result.type()).isEqualTo(RetryRewriteResult.Type.REWRITTEN);
         assertThat(result.text()).isEqualTo("该制度的生效日期规定");
-        verify(usageLogService, times(1)).log(eq(1L), eq("qwen-test"), anyInt(), anyInt());
+        verify(quotaService, times(1)).recordUsage(any(UsageRecord.class));
     }
 
     @Test
@@ -79,7 +83,7 @@ class QueryRewriteForRetryTest {
 
         assertThat(result.type()).isEqualTo(RetryRewriteResult.Type.INVALID);
         // 调用已完成（含判无效的场景）也计量
-        verify(usageLogService, times(1)).log(eq(1L), eq("qwen-test"), anyInt(), anyInt());
+        verify(quotaService, times(1)).recordUsage(any(UsageRecord.class));
     }
 
     @Test
@@ -89,7 +93,7 @@ class QueryRewriteForRetryTest {
         RetryRewriteResult result = service.rewriteForRetry(QUESTION, 1L);
 
         assertThat(result.type()).isEqualTo(RetryRewriteResult.Type.INVALID);
-        verify(usageLogService, times(1)).log(eq(1L), eq("qwen-test"), anyInt(), anyInt());
+        verify(quotaService, times(1)).recordUsage(any(UsageRecord.class));
     }
 
     @Test
@@ -100,7 +104,7 @@ class QueryRewriteForRetryTest {
 
         assertThat(result.type()).isEqualTo(RetryRewriteResult.Type.PASSTHROUGH);
         // 调用未完成不计量
-        verifyNoInteractions(usageLogService);
+        verifyNoInteractions(quotaService);
     }
 
     @Test

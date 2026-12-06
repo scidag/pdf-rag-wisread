@@ -8,6 +8,9 @@ import com.wisread.entity.KnowledgeBase;
 import com.wisread.exception.ApiException;
 import com.wisread.repository.KnowledgeBaseRepository;
 import com.wisread.service.KnowledgeBaseService;
+import com.wisread.tenant.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,8 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
     // 单次批量删除的知识库数量上限
     private static final int BATCH_DELETE_LIMIT = 100;
 
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeBaseServiceImpl.class);
+
     private final KnowledgeBaseRepository knowledgeBaseRepository;
 
     public KnowledgeBaseServiceImpl(KnowledgeBaseRepository knowledgeBaseRepository) {
@@ -40,6 +45,7 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
     /**
      * 创建知识库。校验名称非空，绑定所属用户，初始状态 DRAFT，插入后返回持久化实体。
      * 检索配置（topK/相似度阈值/重排）使用实体默认值。
+     * 租户隔离（SaaS 阶段一）：写路径从 TenantContext 取 tenantId/workspaceId 落库。
      */
     @Override
     @Transactional
@@ -47,11 +53,16 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
         if (request.name() == null || request.name().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "知识库名称不能为空");
         }
+        TenantContext.WorkspaceContext context = TenantContext.require();
         KnowledgeBase knowledgeBase = new KnowledgeBase();
+        knowledgeBase.setTenantId(context.tenantId());
+        knowledgeBase.setWorkspaceId(context.workspaceId());
         knowledgeBase.setUserId(userId);
         knowledgeBase.setName(request.name().trim());
         knowledgeBase.setDescription(request.description());
         knowledgeBaseRepository.insert(knowledgeBase);
+        log.info("知识库创建完成 knowledgeBaseId={} userId={} workspaceId={} name={}",
+                knowledgeBase.getId(), userId, context.workspaceId(), knowledgeBase.getName());
         return knowledgeBase;
     }
 
@@ -131,6 +142,7 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
         }
         knowledgeBase.setStatus(KnowledgeBase.STATUS_ACTIVE);
         knowledgeBaseRepository.updateById(knowledgeBase);
+        log.info("知识库发布完成 knowledgeBaseId={} userId={} status=→ACTIVE", knowledgeBaseId, userId);
         return knowledgeBase;
     }
 
@@ -150,6 +162,7 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
         }
         knowledgeBase.setStatus(KnowledgeBase.STATUS_ARCHIVED);
         knowledgeBaseRepository.updateById(knowledgeBase);
+        log.info("知识库归档完成 knowledgeBaseId={} userId={} status=→ARCHIVED", knowledgeBaseId, userId);
         return knowledgeBase;
     }
 
@@ -177,6 +190,8 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
         KnowledgeBase knowledgeBase = findOwnedKnowledgeBase(userId, knowledgeBaseId);
         knowledgeBase.setDeletedAt(Instant.now());
         knowledgeBaseRepository.updateById(knowledgeBase);
+        log.info("知识库软删除完成 knowledgeBaseId={} userId={} workspaceId={}",
+                knowledgeBaseId, userId, knowledgeBase.getWorkspaceId());
     }
 
     /**
@@ -211,8 +226,9 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
     /**
      * 校验知识库归属并返回实体。所有需要操作具体知识库的方法都先经此方法，
      * 通过 user_id + id + 未删除三条件定位；未命中时二次区分"自己的库已软删除"
-     * （404"知识库不存在或已删除"，引导回收站恢复）与"越权/不存在"（403，避免泄露存在性），
-     * 与会话切库（requireBindableKnowledgeBase）的错误口径保持一致。
+     * （404"知识库不存在或已删除"，引导回收站恢复）与"越权/不存在"（统一 404，
+     * 避免泄露存在性；v3.1 安全策略：越权访问不返回 403，一律资源不存在口径）。
+     * 租户兜底：TenantLineInnerInterceptor 已为查询自动注入 tenant_id 条件。
      */
     @Override
     public KnowledgeBase findOwnedKnowledgeBase(Long userId, Long knowledgeBaseId) {
@@ -222,7 +238,7 @@ public class KnowledgeBaseServiceImpl implements KnowledgeBaseService {
                             .isPresent()) {
                         throw new ApiException(HttpStatus.NOT_FOUND, "知识库不存在或已删除");
                     }
-                    throw new ApiException(HttpStatus.FORBIDDEN, "无权访问该知识库");
+                    throw new ApiException(HttpStatus.NOT_FOUND, "resource not found");
                 });
     }
 

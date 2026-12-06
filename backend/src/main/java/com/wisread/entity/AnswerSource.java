@@ -20,6 +20,10 @@ public class AnswerSource {
     @TableId(type = IdType.AUTO)
     private Long id; // 主键ID，自增
 
+    private Long tenantId; // 租户ID（SaaS 阶段一，经父级消息推导，服务层显式赋值）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一，经父级消息推导，服务层显式赋值）
+
     private Long messageId; // 关联的对话消息ID（messages.id），即引用该来源的那条回答
 
     private Long chunkId; // 关联的文档分块ID（document_chunks.id），被引用的具体文本片段
@@ -33,6 +37,22 @@ public class AnswerSource {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getMessageId() {

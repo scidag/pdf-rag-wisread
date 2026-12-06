@@ -21,6 +21,10 @@ public class Conversation {
 
     private Long userId; // 所属用户ID（users.id），表示会话的创建者
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private Long projectId; // 关联项目ID（projects.id），会话所属的知识库项目，可为空
 
     private Long documentId; // 关联文档ID（documents.id），本会话针对的具体文档，可为空
@@ -45,6 +49,22 @@ public class Conversation {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getProjectId() {

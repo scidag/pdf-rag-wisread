@@ -19,6 +19,8 @@ import com.wisread.security.UserSessionStore.RotateOutcome;
 import com.wisread.security.UserSessionStore.SessionCreate;
 import com.wisread.security.UserSessionStore.SessionSnapshot;
 import com.wisread.service.impl.AuthServiceImpl;
+import com.wisread.service.EmailCodeService;
+import com.wisread.tenant.TenantProvisioningService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,6 +62,12 @@ class AuthServiceTest {
     @Mock
     private TokenCipher tokenCipher;
 
+    @Mock
+    private TenantProvisioningService tenantProvisioningService;
+
+    @Mock
+    private EmailCodeService emailCodeService;
+
     private WisreadJwtProperties jwtProperties;
     private WisreadAuthProperties authProperties;
     private AuthService authService;
@@ -75,15 +83,16 @@ class AuthServiceTest {
         authProperties = new WisreadAuthProperties();
         authService = new AuthServiceImpl(userRepository, jwtService, jwtProperties,
                 authProperties, sessionStore, tokenBlacklistService, tokenCipher,
-                new AuthMetrics(null));
+                new AuthMetrics(null), tenantProvisioningService, emailCodeService);
     }
 
     @Test
     void registerCreatesUserAndSessionWithAbsoluteExpiry() {
         when(userRepository.existsByUsername("alice")).thenReturn(false);
         when(userRepository.existsByEmail("alice@example.com")).thenReturn(false);
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
-        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"))).thenReturn("refresh");
+        when(emailCodeService.verifyCode("alice@example.com", "123456")).thenReturn(true);
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
+        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"), null)).thenReturn("refresh");
         when(userRepository.insert(any(User.class))).thenAnswer(invocation -> {
             User user = invocation.getArgument(0);
             ReflectionTestUtils.setField(user, "id", 1L);
@@ -91,7 +100,7 @@ class AuthServiceTest {
         });
 
         AuthResponse response = authService.register(
-                new RegisterRequest("alice", "alice@example.com", "password123")
+                new RegisterRequest("alice", "alice@example.com", "password123", "123456")
         );
 
         assertThat(response.accessToken()).isEqualTo("access");
@@ -111,7 +120,7 @@ class AuthServiceTest {
         when(userRepository.existsByEmail("alice@example.com")).thenReturn(true);
 
         assertThatThrownBy(() -> authService.register(
-                new RegisterRequest("alice", "alice@example.com", "password123")
+                new RegisterRequest("alice", "alice@example.com", "password123", "123456")
         )).isInstanceOf(ApiException.class)
                 .hasMessage("email already exists");
     }
@@ -122,8 +131,8 @@ class AuthServiceTest {
         user.setEmail("alice@example.com");
         user.setPasswordHash(new BCryptPasswordEncoder().encode("password123"));
         when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
-        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"))).thenReturn("refresh");
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
+        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"), null)).thenReturn("refresh");
 
         AuthResponse response = authService.login(
                 new LoginRequest("alice@example.com", "password123"),
@@ -207,8 +216,8 @@ class AuthServiceTest {
         when(sessionStore.locate("legacy-token"))
                 .thenReturn(new LocateResult.Found(snapshot(1L, NOW.minusSeconds(60))));
         when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser()));
-        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"))).thenReturn("new-refresh");
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
+        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"), null)).thenReturn("new-refresh");
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
         when(sessionStore.rotate(any(SessionSnapshot.class), eq("legacy-token"),
                 eq("new-refresh"), eq("Chrome"), eq("127.0.0.1")))
                 .thenReturn(new RotateOutcome.Found(snapshot(1L, NOW)));
@@ -226,8 +235,8 @@ class AuthServiceTest {
         when(tokenBlacklistService.isBlacklisted("token")).thenReturn(false);
         when(sessionStore.locate("token")).thenReturn(new LocateResult.Found(snapshot));
         when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser()));
-        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"))).thenReturn("new-refresh");
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
+        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"), null)).thenReturn("new-refresh");
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
         when(sessionStore.rotate(snapshot, "token", "new-refresh", "Chrome", "127.0.0.1"))
                 .thenReturn(new RotateOutcome.Found(snapshot));
 
@@ -244,7 +253,7 @@ class AuthServiceTest {
         when(tokenBlacklistService.isBlacklisted("token")).thenReturn(false);
         when(sessionStore.locate("token")).thenReturn(new LocateResult.Found(snapshot));
         when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser()));
-        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"))).thenReturn("new-refresh");
+        when(jwtService.createRefreshToken(1L, "alice", Set.of("USER"), null)).thenReturn("new-refresh");
         // 轮换竞态命中上一代：判定重放
         when(sessionStore.rotate(any(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(new RotateOutcome.Replay(1L));
@@ -291,14 +300,14 @@ class AuthServiceTest {
         when(sessionStore.locate("latest-token"))
                 .thenReturn(new LocateResult.Found(snapshot(1L, NOW)));
         when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser()));
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
 
         AuthResponse response = authService.refresh("old", "Chrome", "127.0.0.1");
 
         // 宽限返回：refreshToken 是解密出的同一最新 token，而非新签发
         assertThat(response.accessToken()).isEqualTo("access");
         assertThat(response.refreshToken()).isEqualTo("latest-token");
-        verify(jwtService, never()).createRefreshToken(any(Long.class), anyString(), any());
+        verify(jwtService, never()).createRefreshToken(any(Long.class), anyString(), any(), any());
         verify(sessionStore, never()).revokeAll(any(Long.class));
     }
 
@@ -350,7 +359,7 @@ class AuthServiceTest {
         when(sessionStore.locate("latest-token"))
                 .thenReturn(new LocateResult.Found(snapshot(1L, NOW)));
         when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser()));
-        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"))).thenReturn("access");
+        when(jwtService.createAccessToken(1L, "alice", Set.of("USER"), null)).thenReturn("access");
 
         AuthResponse response = authService.refresh("old", "Chrome", "223.5.5.5");
 

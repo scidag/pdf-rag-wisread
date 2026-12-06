@@ -27,7 +27,8 @@ public interface DocumentRepository extends BaseRepository<Document> {
     default Optional<Document> findByUserIdAndId(Long userId, Long id) {
         return Optional.ofNullable(selectOne(new LambdaQueryWrapper<Document>()
                 .eq(Document::getUserId, userId)
-                .eq(Document::getId, id)));
+                .eq(Document::getId, id)
+                .isNull(Document::getDeletedAt)));
     }
 
     /**
@@ -39,6 +40,7 @@ public interface DocumentRepository extends BaseRepository<Document> {
     default List<Document> findByUserIdOrderByCreatedAtDesc(Long userId) {
         return selectList(new LambdaQueryWrapper<Document>()
                 .eq(Document::getUserId, userId)
+                .isNull(Document::getDeletedAt)
                 .orderByDesc(Document::getCreatedAt));
     }
 
@@ -51,6 +53,7 @@ public interface DocumentRepository extends BaseRepository<Document> {
     default List<Document> findByProjectIdOrderByCreatedAtDesc(Long projectId) {
         return selectList(new LambdaQueryWrapper<Document>()
                 .eq(Document::getProjectId, projectId)
+                .isNull(Document::getDeletedAt)
                 .orderByDesc(Document::getCreatedAt));
     }
 
@@ -66,7 +69,8 @@ public interface DocumentRepository extends BaseRepository<Document> {
         return Optional.ofNullable(selectOne(new LambdaQueryWrapper<Document>()
                 .eq(Document::getUserId, userId)
                 .eq(Document::getProjectId, projectId)
-                .eq(Document::getId, id)));
+                .eq(Document::getId, id)
+                .isNull(Document::getDeletedAt)));
     }
 
     /**
@@ -77,7 +81,8 @@ public interface DocumentRepository extends BaseRepository<Document> {
      */
     default long countByUserId(Long userId) {
         return selectCount(new LambdaQueryWrapper<Document>()
-                .eq(Document::getUserId, userId));
+                .eq(Document::getUserId, userId)
+                .isNull(Document::getDeletedAt));
     }
 
     /**
@@ -88,7 +93,8 @@ public interface DocumentRepository extends BaseRepository<Document> {
      */
     default long countByProjectId(Long projectId) {
         return selectCount(new LambdaQueryWrapper<Document>()
-                .eq(Document::getProjectId, projectId));
+                .eq(Document::getProjectId, projectId)
+                .isNull(Document::getDeletedAt));
     }
 
     /**
@@ -101,6 +107,7 @@ public interface DocumentRepository extends BaseRepository<Document> {
     default long countByUserIdAndProjectId(Long userId, Long projectId) {
         return selectCount(new LambdaQueryWrapper<Document>()
                 .eq(Document::getUserId, userId)
-                .eq(Document::getProjectId, projectId));
+                .eq(Document::getProjectId, projectId)
+                .isNull(Document::getDeletedAt));
     }
 }

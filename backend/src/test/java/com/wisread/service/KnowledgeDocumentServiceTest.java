@@ -1,13 +1,17 @@
 package com.wisread.service;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.dto.KnowledgeChunkPageResponse;
 import com.wisread.dto.KnowledgeDocumentBatchItemResponse;
 import com.wisread.entity.KnowledgeBase;
 import com.wisread.entity.KnowledgeDocument;
 import com.wisread.exception.ApiException;
 import com.wisread.model.KnowledgeChunkView;
+import com.wisread.quota.QuotaService;
 import com.wisread.repository.KnowledgeDocumentRepository;
 import com.wisread.service.impl.KnowledgeDocumentServiceImpl;
+import com.wisread.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,6 +62,12 @@ class KnowledgeDocumentServiceTest {
     @Mock
     private KnowledgeDocumentProcessingService knowledgeDocumentProcessingService;
 
+    @Mock
+    private ConfigService configService;
+
+    @Mock
+    private QuotaService quotaService;
+
     private KnowledgeDocumentService knowledgeDocumentService;
 
     private static final Long USER_ID = 1L;
@@ -69,8 +80,21 @@ class KnowledgeDocumentServiceTest {
                 knowledgeDocumentRepository,
                 knowledgeVectorIndexingService,
                 minioStorageService,
-                knowledgeDocumentProcessingService
+                knowledgeDocumentProcessingService,
+                configService,
+                quotaService
         );
+        // 上传写路径经 TenantContext.require() 取租户/空间（A 类配置与配额预检维度），
+        // 单测直接注入上下文，结束清理防线程复用串数据
+        TenantContext.set(new TenantContext.WorkspaceContext(USER_ID, 100L, 200L, "OWNER"));
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any())).thenReturn(null);
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     // 构造指定 id 与状态的知识库实体
@@ -189,7 +213,8 @@ class KnowledgeDocumentServiceTest {
 
         assertThatThrownBy(() -> knowledgeDocumentService.upload(USER_ID, KB_ID, file))
                 .isInstanceOf(ApiException.class)
-                .hasMessageContaining("100MB")
+                // 主代码按字节展示上限值
+                .hasMessageContaining("104857600")
                 .extracting("status")
                 .isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
     }
@@ -221,9 +246,10 @@ class KnowledgeDocumentServiceTest {
 
         assertThatThrownBy(() -> knowledgeDocumentService.get(USER_ID, 10L))
                 .isInstanceOf(ApiException.class)
-                .hasMessageContaining("无权访问该知识库")
+                // v3.1 防枚举：越权与不存在统一 404
+                .hasMessageContaining("resource not found")
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
@@ -313,8 +339,9 @@ class KnowledgeDocumentServiceTest {
 
         assertThatThrownBy(() -> knowledgeDocumentService.pageChunks(USER_ID, 10L, 1, 20))
                 .isInstanceOf(ApiException.class)
+                // v3.1 防枚举：越权与不存在统一 404
                 .extracting("status")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.NOT_FOUND);
         verify(knowledgeVectorIndexingService, never()).listChunksByDocumentId(anyLong(), anyInt(), anyInt());
     }
 

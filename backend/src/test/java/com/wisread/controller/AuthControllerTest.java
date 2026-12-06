@@ -6,6 +6,7 @@ import com.wisread.dto.AuthResponse;
 import com.wisread.dto.UserResponse;
 import com.wisread.security.TokenBlacklistService;
 import com.wisread.service.AuthService;
+import com.wisread.service.EmailCodeService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,13 +37,16 @@ class AuthControllerTest {
     @Mock
     private TokenBlacklistService tokenBlacklistService;
 
+    @Mock
+    private EmailCodeService emailCodeService;
+
     private AuthController controller;
 
     @BeforeEach
     void setUp() {
         WisreadJwtProperties jwtProperties = new WisreadJwtProperties();
         jwtProperties.setRefreshTokenTtl(Duration.ofHours(24));
-        controller = new AuthController(authService, tokenBlacklistService, jwtProperties);
+        controller = new AuthController(authService, tokenBlacklistService, jwtProperties, emailCodeService);
     }
 
     @Test

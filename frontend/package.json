@@ -2,6 +2,11 @@
   "name": "wisread-frontend",
   "private": true,
   "version": "0.1.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "sharp"
+    ]
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

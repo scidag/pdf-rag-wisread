@@ -1,5 +1,6 @@
 package com.wisread.service.impl;
 
+import com.wisread.configcenter.service.ConfigService;
 import com.wisread.dto.ChatRequest;
 import com.wisread.dto.SourceResponse;
 import com.wisread.entity.Conversation;
@@ -18,10 +19,10 @@ import com.wisread.service.CitationParsingService;
 import com.wisread.service.EmbeddingService;
 import com.wisread.service.KnowledgeBaseService;
 import com.wisread.service.KnowledgeRagOrchestrator;
+import com.wisread.quota.QuotaService;
 import com.wisread.service.QueryRewriteService;
 import com.wisread.service.RerankService;
 import com.wisread.service.TokenCounter;
-import com.wisread.service.UsageLogService;
 import com.wisread.service.UserMemoryExtractionService;
 import com.wisread.service.UserMemoryService;
 import com.wisread.service.VectorIndexingService;
@@ -50,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -101,7 +103,10 @@ class ChatServiceImplTest {
     private TokenCounter tokenCounter;
 
     @Mock
-    private UsageLogService usageLogService;
+    private ConfigService configService;
+
+    @Mock
+    private QuotaService quotaService;
 
     @Mock
     private ChatLogService chatLogService;
@@ -142,7 +147,8 @@ class ChatServiceImplTest {
                 queryRewriteService,
                 citationParsingService,
                 tokenCounter,
-                usageLogService,
+                configService,
+                quotaService,
                 chatLogService,
                 "test-model",
                 chatModel,
@@ -158,6 +164,8 @@ class ChatServiceImplTest {
                 new SimpleMeterRegistry(),
                 Runnable::run // executor 同步执行
         );
+        // 配置中心 mock 默认对包装类型返回 0，会覆盖"未配置→内置兜底"语义；显式 stub 返回 null 走兜底
+        lenient().when(configService.getLong(any(), any(), any(), any(), any())).thenReturn(null);
     }
 
     private Conversation boundConversation() {
@@ -196,7 +204,8 @@ class ChatServiceImplTest {
         when(messageRepository.findTop10ByConversationIdOrderByCreatedAtDesc(CONVERSATION_ID))
                 .thenReturn(List.of());
         when(messageRepository.insert(any(Message.class))).thenReturn(1);
-        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID))).thenReturn("改写后的问题");
+        // rewrite 新签名携带租户/空间/知识库归属（单测会话行未设置租户列 → 传 null）
+        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID), any(), any(), any())).thenReturn("改写后的问题");
         when(embeddingService.embed(anyList(), eq(USER_ID))).thenReturn(List.of(QUERY_EMBEDDING));
         when(knowledgeBaseService.findOwnedKnowledgeBase(USER_ID, KNOWLEDGE_BASE_ID)).thenReturn(knowledgeBase());
         when(knowledgeRagOrchestrator.orchestrate(anyString(), any(float[].class), any(KnowledgeBase.class), eq(USER_ID)))
@@ -240,7 +249,8 @@ class ChatServiceImplTest {
         when(messageRepository.findTop10ByConversationIdOrderByCreatedAtDesc(CONVERSATION_ID))
                 .thenReturn(List.of());
         when(messageRepository.insert(any(Message.class))).thenReturn(1);
-        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID))).thenReturn("改写后的问题");
+        // rewrite 新签名携带租户/空间/知识库归属（单测会话行未设置租户列 → 传 null）
+        when(queryRewriteService.rewrite(eq("问题"), anyList(), eq(USER_ID), any(), any(), any())).thenReturn("改写后的问题");
         when(embeddingService.embed(anyList(), eq(USER_ID))).thenReturn(List.of(QUERY_EMBEDDING));
         List<ChunkSearchResult> projectHits = List.of(hit(1L));
         when(vectorIndexingService.searchWithContent(eq(USER_ID), eq(PROJECT_ID), any(), eq(10)))

@@ -21,6 +21,10 @@ public class Document {
 
     private Long userId; // 上传用户ID（users.id）
 
+    private Long tenantId; // 租户ID（SaaS 阶段一）
+
+    private Long workspaceId; // 工作空间ID（SaaS 阶段一）
+
     private Long projectId; // 所属项目ID（projects.id），文档归入的知识库项目
 
     private String filename; // 原始文件名
@@ -43,6 +47,14 @@ public class Document {
 
     private String embeddingModelVersion; // 生成向量时使用的嵌入模型版本，便于后续模型升级时回溯
 
+    private String sourceType = "USER_UPLOAD"; // 来源类型（需求 13.2）：本期仅 USER_UPLOAD
+
+    private Short trustLevel = 1; // 信任等级（需求 13.2）：本期默认 1
+
+    private Long uploadedBy; // 上传用户（需求 13.2）：与 user_id 同值，显式安全元数据列
+
+    private Instant deletedAt; // 软删除时间（需求 13.3）：非空即视为已删除，不参与检索
+
     @TableField(fill = FieldFill.INSERT)
     private Instant createdAt; // 创建时间，插入时自动填充
 
@@ -59,6 +71,22 @@ public class Document {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
     }
 
     public Long getProjectId() {
@@ -155,5 +183,29 @@ public class Document {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getSourceType() {
+        return sourceType;
+    }
+
+    public Short getTrustLevel() {
+        return trustLevel;
+    }
+
+    public Long getUploadedBy() {
+        return uploadedBy;
+    }
+
+    public void setUploadedBy(Long uploadedBy) {
+        this.uploadedBy = uploadedBy;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
     }
 }

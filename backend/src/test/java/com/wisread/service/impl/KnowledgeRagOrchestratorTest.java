@@ -91,6 +91,8 @@ class KnowledgeRagOrchestratorTest {
     private KnowledgeRagOrchestrator orchestrator(boolean globalEnabled, long budgetMs, int concurrency) {
         return new KnowledgeRagOrchestratorImpl(knowledgeVectorIndexingService, embeddingService,
                 queryRewriteService, grader, knowledgeBaseRepository, meterRegistry,
+                // 配置中心传 null：resolveAgenticParams/loadParams 内部 catch 后回退 yml 兜底与库配置
+                null,
                 globalEnabled, budgetMs, concurrency, 10);
     }
 
