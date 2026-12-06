@@ -21,3 +21,13 @@
 | 13 | `pnpm run build:dev`（两前端） | 前端构建（正确脚本名） | 进行中/结果见后续 |
 | 14 | `git ls-files --stage \| Select-String 160000`（父仓库） | 确认 gitlink 记录 | 4 个 gitlink 指向上游 tag 提交（8136a01 / d0d4519） |
 | 15 | `git log --oneline main..feature/...; git merge-base main feature/...`（父仓库） | main 与功能分支分叉 | 功能分支领先 2 个提交，merge-base 028acad |
+| 16 | `git add -A`（四个子仓库） | 暂存全部改动 | 平台后端 14 文件、租户后端 20 文件、平台前端 7 文件、租户前端 11 文件 |
+| 17 | `git checkout -b wisread/base; git commit -m "feat: ..."`（platform-admin/backend） | 建分支提交 | 2b29253，14 files，+566/-42 |
+| 18 | `git checkout -b wisread/base; git commit -m "feat: ..."`（tenant-admin/backend） | 建分支提交 | 511587c，20 files，+1195/-45 |
+| 19 | `git checkout -b wisread/base; git commit -m "feat: ..."`（platform-admin/frontend） | 建分支提交 | 17fc679，7 files，+246/-4 |
+| 20 | `git checkout -b wisread/base; git commit -m "feat: ..."`（tenant-admin/frontend） | 建分支提交 | a4354b8，11 files，+690/-4 |
+| 21 | `git add docs/recoder platform-admin/* tenant-admin/*; git commit -m "feat: SaaS 阶段三落库平台端/租户端子仓库基线（wisread/base）+ 终端命令记录"`（父仓库 feature 分支） | 提交 gitlink 与日志 | 3c299dc，6 files |
+| 22 | `git checkout main; git merge feature/knowledge-base-agentic-rag-phase1`（父仓库） | 合并到 main | fast-forward 028acad → 3c299dc，161 files，+14556/-778 |
+| 23 | `git status --short; git branch --show-current; git log --oneline -1; git ls-files --stage \| Select-String 160000`（父仓库） | 验证合并结果 | main 工作区干净，4 个 gitlink 已指向 wisread/base 新提交 |
+| 24 | `git push origin main`（父仓库） | 推送 main 到远程 | 成功：028acad..3c299dc main -> main |
+| 25 | 本次日志更新提交并推送（父仓库） | 补记 16-25 命令记录 | 见最新提交 |
