@@ -14,10 +14,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build backend image
-        run: docker build -t wisread-backend:latest ./backend
+        run: docker build --progress=plain -t wisread-backend:latest ./backend
 
       - name: Build frontend image
-        run: docker build -t wisread-frontend:latest ./frontend
+        run: docker build --progress=plain -t wisread-frontend:latest ./frontend
 
       # 两个镜像打包成一个压缩包（约 500MB）
       - name: Pack images

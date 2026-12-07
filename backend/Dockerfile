@@ -5,7 +5,8 @@ COPY pom.xml .
 # 失败不终止构建，缺失依赖由下一步 package 阶段补齐
 RUN mvn -q -B dependency:go-offline || true
 COPY src ./src
-RUN mvn -q -B package -DskipTests
+# 不用 -q：CI 失败时 Actions 日志要能看到真实编译错误（2026-12-07 testCompile 失败被 -q 掩盖）
+RUN mvn -B package -DskipTests
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
