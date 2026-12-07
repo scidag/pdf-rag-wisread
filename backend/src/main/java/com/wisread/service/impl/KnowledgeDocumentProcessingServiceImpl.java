@@ -89,7 +89,7 @@ public class KnowledgeDocumentProcessingServiceImpl implements KnowledgeDocument
             MinioStorageService minioStorageService,
             KnowledgeBaseService knowledgeBaseService,
             ConfigService configService,
-            @Value("${spring.ai.dashscope.embedding.options.model:qwen3.7-text-embedding-flash}") String embeddingModelVersion
+            @Value("${spring.ai.ollama.embedding.options.model:bge-m3}") String embeddingModelVersion
     ) {
         this.knowledgeDocumentRepository = knowledgeDocumentRepository;
         this.knowledgeVectorIndexingService = knowledgeVectorIndexingService;

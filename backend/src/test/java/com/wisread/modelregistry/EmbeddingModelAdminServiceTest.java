@@ -93,7 +93,7 @@ class EmbeddingModelAdminServiceTest {
     @Test
     void rejectsDisabledModel() {
         when(modelRegistryRepository.selectOne(any()))
-                .thenReturn(registryModel("qwen3.7-text-embedding-flash", 1024, false, "dashscope"));
+                .thenReturn(registryModel("qwen3.7-text-embedding-flash", 1024, false, "ollama"));
 
         assertThatThrownBy(() -> service.switchModel(TENANT, WORKSPACE, USER, "qwen3.7-text-embedding-flash", null))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -103,7 +103,7 @@ class EmbeddingModelAdminServiceTest {
     @Test
     void rejectsDimensionMismatch() {
         when(modelRegistryRepository.selectOne(any()))
-                .thenReturn(registryModel("other-embedding", 768, true, "dashscope"));
+                .thenReturn(registryModel("other-embedding", 768, true, "ollama"));
 
         assertThatThrownBy(() -> service.switchModel(TENANT, WORKSPACE, USER, "other-embedding", null))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
@@ -126,7 +126,7 @@ class EmbeddingModelAdminServiceTest {
     @Test
     void rejectsWhenActiveJobExists() {
         when(modelRegistryRepository.selectOne(any()))
-                .thenReturn(registryModel("qwen3.7-text-embedding-v2", 1024, true, "dashscope"));
+                .thenReturn(registryModel("qwen3.7-text-embedding-v2", 1024, true, "ollama"));
         EmbeddingRebuildJob active = new EmbeddingRebuildJob();
         active.setId(99L);
         active.setStatus(EmbeddingRebuildJob.STATUS_RUNNING);
@@ -140,7 +140,7 @@ class EmbeddingModelAdminServiceTest {
     @Test
     void rejectsUnchangedModelWithoutStaleChunks() {
         when(modelRegistryRepository.selectOne(any()))
-                .thenReturn(registryModel("qwen3.7-text-embedding-flash", 1024, true, "dashscope"));
+                .thenReturn(registryModel("qwen3.7-text-embedding-flash", 1024, true, "ollama"));
 
         assertThatThrownBy(() -> service.switchModel(TENANT, WORKSPACE, USER, "qwen3.7-text-embedding-flash", null))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -150,7 +150,7 @@ class EmbeddingModelAdminServiceTest {
     @Test
     void switchWritesConfigCreatesJobAndTriggersRunner() {
         when(modelRegistryRepository.selectOne(any()))
-                .thenReturn(registryModel("qwen3.7-text-embedding-v2", 1024, true, "dashscope"));
+                .thenReturn(registryModel("qwen3.7-text-embedding-v2", 1024, true, "ollama"));
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), anyLong(), any()))
                 .thenReturn(5L);
         when(rebuildJobRepository.insert(any(EmbeddingRebuildJob.class))).thenAnswer(invocation -> {
@@ -204,7 +204,7 @@ class EmbeddingModelAdminServiceTest {
 
     @Test
     void listModelsMarksWhitelistAndCurrent() {
-        ModelRegistry current = registryModel("qwen3.7-text-embedding-flash", 1024, true, "dashscope");
+        ModelRegistry current = registryModel("qwen3.7-text-embedding-flash", 1024, true, "ollama");
         ModelRegistry other = registryModel("openai-embedding", 1024, true, "openai");
         when(modelRegistryRepository.selectList(any(LambdaQueryWrapper.class)))
                 .thenReturn(List.of(current, other));

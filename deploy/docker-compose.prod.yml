@@ -42,6 +42,16 @@ services:
       timeout: 5s
       retries: 20
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: wisread-ollama
+    restart: unless-stopped
+    # 仅容器内网访问（11434 不对外暴露）；模型文件持久化到卷，避免重建容器后重新拉取
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      TZ: Asia/Shanghai
+
   backend:
     image: wisread-backend:latest
     container_name: wisread-backend
@@ -80,6 +90,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_BUCKET}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
     volumes:
       # 日志留存：容器内 /app/logs → 宿主机 deploy/logs/backend/（按天日期命名的日志文件）
       - ./logs/backend:/app/logs
@@ -101,3 +113,4 @@ volumes:
   postgres_data:
   minio_data:
   redis_data:
+  ollama_data:

@@ -1,6 +1,5 @@
 package com.wisread.service.impl;
 
-import com.alibaba.cloud.ai.dashscope.embedding.DashScopeEmbeddingOptions;
 import com.wisread.configcenter.ConfigKeyRegistry;
 import com.wisread.configcenter.service.ConfigService;
 import com.wisread.model.EmbeddingAttribution;
@@ -18,6 +17,7 @@ import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.ollama.api.OllamaOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -26,10 +26,11 @@ import java.util.List;
 
 /**
  * 文本向量化服务的实现。
- * 实现要点：基于 Spring AI 的 {@link EmbeddingModel} 调用远端 Embedding 模型；
+ * 实现要点：基于 Spring AI 的 {@link EmbeddingModel} 调用 Embedding 模型（Ollama 自托管 bge-m3，
+ * 1024 维对齐 VECTOR(1024)）；
  * 批量大小来自配置中心 A19（a19_embedding_batch_size，平台为主，未配置时兜底 20/批）；
- * 模型名来自配置文件（默认 qwen3.7-text-embedding-flash，可用
- * {@code spring.ai.dashscope.embedding.options.model} 覆盖）；
+ * 模型名来自配置文件（默认 bge-m3，可用
+ * {@code spring.ai.ollama.embedding.options.model} 覆盖）；
  * 每批完成后通过配额引擎 {@link QuotaService#recordUsage} 计量 embedding_tokens
  * 实际用量（usage_logs 带 token_type=EMBEDDING 与全链路归属，output 为 0）。
  */
@@ -52,7 +53,7 @@ public class EmbeddingServiceImpl implements EmbeddingService {
             TokenCounter tokenCounter,
             ConfigService configService,
             QuotaService quotaService,
-            @Value("${spring.ai.dashscope.embedding.options.model:qwen3.7-text-embedding-flash}") String embeddingModelName
+            @Value("${spring.ai.ollama.embedding.options.model:bge-m3}") String embeddingModelName
     ) {
         this.embeddingModel = embeddingModel;
         this.tokenCounter = tokenCounter;
@@ -73,7 +74,7 @@ public class EmbeddingServiceImpl implements EmbeddingService {
 
     /**
      * 指定模型版本（A13 影子重建）：{@code modelName} 与运行时默认一致时等价 {@link #embed}；
-     * 否则通过 DashScope 请求级 options 覆盖模型，计量日志使用实际模型名。
+     * 否则通过 Ollama 请求级 options 覆盖模型，计量日志使用实际模型名。
      */
     public List<float[]> embedWithModel(List<String> texts, String modelName, Long userId,
                                         EmbeddingAttribution attribution) {
@@ -144,11 +145,11 @@ public class EmbeddingServiceImpl implements EmbeddingService {
         return embeddings;
     }
 
-    /** 按请求覆盖模型的单批调用：DashScope 请求级 options 指定目标模型。 */
+    /** 按请求覆盖模型的单批调用：Ollama 请求级 options 指定目标模型。 */
     private List<float[]> embedBatchWithModel(List<String> batch, String modelName) {
         EmbeddingResponse response = embeddingModel.call(new EmbeddingRequest(
                 batch,
-                DashScopeEmbeddingOptions.builder().withModel(modelName).build()));
+                OllamaOptions.builder().model(modelName).build()));
         List<float[]> results = new ArrayList<>(batch.size());
         for (Embedding embedding : response.getResults()) {
             results.add(embedding.getOutput());

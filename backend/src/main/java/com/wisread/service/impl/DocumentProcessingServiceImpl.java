@@ -86,7 +86,7 @@ public class DocumentProcessingServiceImpl implements DocumentProcessingService 
             VectorIndexingService vectorIndexingService,
             MinioStorageService minioStorageService,
             ConfigService configService,
-            @Value("${spring.ai.dashscope.embedding.options.model:qwen3.7-text-embedding-flash}") String embeddingModelVersion
+            @Value("${spring.ai.ollama.embedding.options.model:bge-m3}") String embeddingModelVersion
     ) {
         this.documentRepository = documentRepository;
         this.documentJobRepository = documentJobRepository;

@@ -18,7 +18,13 @@ spring:
       timeout: 2s
   flyway:
     enabled: true
+  # Embedding 切换为 Ollama 自托管（bge-m3，1024 维对齐 VECTOR(1024)）；
+  # DashScope 的 embedding 自动配置带 @Primary，必须显式排除，否则仍会抢占 EmbeddingModel 注入
+  autoconfigure:
+    exclude: com.alibaba.cloud.ai.autoconfigure.dashscope.DashScopeEmbeddingAutoConfiguration
   ai:
+    model:
+      embedding: ollama
     dashscope:
       api-key: ${DASHSCOPE_API_KEY}
       # DashScope 原生协议域名，SDK 自行拼接 /api/v1/services/...，严禁带 /compatible-mode。
@@ -36,11 +42,15 @@ spring:
           # qwen3.7-max 系列被 DashScope 归为多模态路由，text-generation 端点直接 403，
           # 必须开启 multi-model 让 SDK 改走 multimodal-generation 端点（2026-09-06 实测验证通过）
           multi-model: ${DASHSCOPE_CHAT_MULTI_MODEL:true}
+    ollama:
+      # 本机开发默认 localhost:11434；生产容器内由 OLLAMA_BASE_URL 覆盖为 http://ollama:11434
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        # chat 仍走 DashScope，禁用 Ollama chat 自动装配避免多 ChatModel bean
+        enabled: false
       embedding:
         options:
-          model: qwen3.7-text-embedding-flash
-          # 显式锁定维度，与 document_chunks.embedding VECTOR(1024) 对齐
-          dimensions: 1024
+          model: ${OLLAMA_EMBEDDING_MODEL:bge-m3}
 
 mybatis-plus:
   configuration:

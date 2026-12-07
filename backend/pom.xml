@@ -105,10 +105,15 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
-        <!-- DashScope 原生协议接入（百炼）：chat + embedding，版本由 spring-ai-alibaba-bom 托管 -->
+        <!-- DashScope 原生协议接入（百炼）：chat，版本由 spring-ai-alibaba-bom 托管 -->
         <dependency>
             <groupId>com.alibaba.cloud.ai</groupId>
             <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>
+        </dependency>
+        <!-- Embedding 改走服务器自托管 Ollama（bge-m3，1024 维对齐 VECTOR(1024)），版本由 spring-ai-bom 托管 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
         </dependency>
         <!-- L1 会话记忆组件：仅引 Redis 仓库实现（避免聚合 starter 把 JDBC/ES 记忆自动装配全部带进来），Bean 手写 -->
         <dependency>

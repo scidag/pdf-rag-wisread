@@ -42,8 +42,8 @@ public class EmbeddingModelAdminService {
     /** 当前向量列维度（document_chunks / knowledge_chunks 均 VECTOR(1024)，V1/V10）。 */
     public static final int CURRENT_VECTOR_DIMENSIONS = 1024;
 
-    /** 已接入运行时的模型供应方（DashScope 原生协议，spring-ai-alibaba starter）。 */
-    private static final String PROVIDER_RUNTIME = "dashscope";
+    /** 已接入运行时的模型供应方（Ollama 自托管，spring-ai ollama starter）。 */
+    private static final String PROVIDER_RUNTIME = "ollama";
 
     private final ModelRegistryRepository modelRegistryRepository;
     private final EmbeddingRebuildJobRepository rebuildJobRepository;
@@ -63,7 +63,7 @@ public class EmbeddingModelAdminService {
                                       EmbeddingRebuildJobRunner rebuildJobRunner,
                                       JdbcTemplate jdbcTemplate,
                                       ObjectMapper objectMapper,
-                                      @Value("${spring.ai.dashscope.embedding.options.model:qwen3.7-text-embedding-flash}")
+                                      @Value("${spring.ai.ollama.embedding.options.model:bge-m3}")
                                       String runtimeEmbeddingModel) {
         this.modelRegistryRepository = modelRegistryRepository;
         this.rebuildJobRepository = rebuildJobRepository;
