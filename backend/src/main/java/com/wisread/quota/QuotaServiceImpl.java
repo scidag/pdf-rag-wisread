@@ -59,27 +59,28 @@ public class QuotaServiceImpl implements QuotaService {
             "SELECT COUNT(*) FROM projects WHERE tenant_id = ?%WS% AND deleted_at IS NULL";
 
     // document_count：项目链（documents，物理删除即释放）+ 知识库链（knowledge_documents，随 KB 软删释放）
+    // 注意：JOIN 两侧表均有 workspace_id 列，过滤条件必须用表别名限定，否则 PG 报 ambiguous
     private static final String SQL_DOCUMENT_COUNT = """
-            SELECT (SELECT COUNT(*) FROM documents d WHERE d.tenant_id = ?%WS%)
+            SELECT (SELECT COUNT(*) FROM documents d WHERE d.tenant_id = ?%WS1%)
                  + (SELECT COUNT(*) FROM knowledge_documents kd
                     JOIN knowledge_bases kb ON kb.id = kd.knowledge_base_id
-                    WHERE kd.tenant_id = ?%WS% AND kb.deleted_at IS NULL)
+                    WHERE kd.tenant_id = ?%WS2% AND kb.deleted_at IS NULL)
             """;
 
     // chunk_count：项目链分块 + 知识库链分块（随所属文档/KB 释放）
     private static final String SQL_CHUNK_COUNT = """
-            SELECT (SELECT COUNT(*) FROM document_chunks c WHERE c.tenant_id = ?%WS%)
+            SELECT (SELECT COUNT(*) FROM document_chunks c WHERE c.tenant_id = ?%WS1%)
                  + (SELECT COUNT(*) FROM knowledge_chunks kc
                     JOIN knowledge_bases kb ON kb.id = kc.knowledge_base_id
-                    WHERE kc.tenant_id = ?%WS% AND kb.deleted_at IS NULL)
+                    WHERE kc.tenant_id = ?%WS2% AND kb.deleted_at IS NULL)
             """;
 
     // storage_bytes：MinIO 实际占用（项目链 + 知识库链文件字节合计）
     private static final String SQL_STORAGE_BYTES = """
-            SELECT COALESCE((SELECT SUM(d.file_size) FROM documents d WHERE d.tenant_id = ?%WS%), 0)
+            SELECT COALESCE((SELECT SUM(d.file_size) FROM documents d WHERE d.tenant_id = ?%WS1%), 0)
                  + COALESCE((SELECT SUM(kd.file_size) FROM knowledge_documents kd
                              JOIN knowledge_bases kb ON kb.id = kd.knowledge_base_id
-                             WHERE kd.tenant_id = ?%WS% AND kb.deleted_at IS NULL), 0)
+                             WHERE kd.tenant_id = ?%WS2% AND kb.deleted_at IS NULL), 0)
             """;
 
     // question_count：当月（自然月）问答次数
@@ -305,22 +306,28 @@ public class QuotaServiceImpl implements QuotaService {
     }
 
     private long statDocumentCount(Long tenantId, Long workspaceId) {
-        // 双子查询各有一个 tenant 占位与可选 workspace 占位，参数按出现顺序重复传
+        // 双子查询各有一个 tenant 占位与可选 workspace 占位（%WS1%/%WS2% 分别对应 d/kd 别名），参数按出现顺序重复传
         List<Object> args = new ArrayList<>(scopedArgs(tenantId, workspaceId));
         args.addAll(scopedArgs(tenantId, workspaceId));
-        return queryLong(SQL_DOCUMENT_COUNT.replace("%WS%", wsClause(workspaceId)), args);
+        return queryLong(SQL_DOCUMENT_COUNT
+                .replace("%WS1%", wsClause(workspaceId, "d"))
+                .replace("%WS2%", wsClause(workspaceId, "kd")), args);
     }
 
     private long statChunkCount(Long tenantId, Long workspaceId) {
         List<Object> args = new ArrayList<>(scopedArgs(tenantId, workspaceId));
         args.addAll(scopedArgs(tenantId, workspaceId));
-        return queryLong(SQL_CHUNK_COUNT.replace("%WS%", wsClause(workspaceId)), args);
+        return queryLong(SQL_CHUNK_COUNT
+                .replace("%WS1%", wsClause(workspaceId, "c"))
+                .replace("%WS2%", wsClause(workspaceId, "kc")), args);
     }
 
     private long statStorageBytes(Long tenantId, Long workspaceId) {
         List<Object> args = new ArrayList<>(scopedArgs(tenantId, workspaceId));
         args.addAll(scopedArgs(tenantId, workspaceId));
-        return queryLong(SQL_STORAGE_BYTES.replace("%WS%", wsClause(workspaceId)), args);
+        return queryLong(SQL_STORAGE_BYTES
+                .replace("%WS1%", wsClause(workspaceId, "d"))
+                .replace("%WS2%", wsClause(workspaceId, "kd")), args);
     }
 
     private long statQuestionCount(Long tenantId, Long workspaceId) {
@@ -348,6 +355,11 @@ public class QuotaServiceImpl implements QuotaService {
     /** Workspace 可选过滤子句：null = 租户总口径（无 workspace 条件）。 */
     private static String wsClause(Long workspaceId) {
         return workspaceId == null ? "" : " AND workspace_id = ?";
+    }
+
+    /** Workspace 可选过滤子句（带表别名限定）：JOIN 场景下两表均有 workspace_id 列，必须限定避免歧义。 */
+    private static String wsClause(Long workspaceId, String qualifier) {
+        return workspaceId == null ? "" : " AND " + qualifier + ".workspace_id = ?";
     }
 
     /** [tenantId, workspaceId?] 参数序列（与 wsClause 占位顺序对应）。 */
