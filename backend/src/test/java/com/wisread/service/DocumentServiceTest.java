@@ -5,6 +5,7 @@ import com.wisread.entity.Document;
 import com.wisread.entity.Project;
 import com.wisread.exception.ApiException;
 import com.wisread.quota.QuotaService;
+import com.wisread.repository.DocumentChunkRepository;
 import com.wisread.repository.DocumentJobRepository;
 import com.wisread.repository.DocumentRepository;
 import com.wisread.repository.ProjectRepository;
@@ -42,6 +43,9 @@ class DocumentServiceTest {
     private DocumentJobRepository documentJobRepository;
 
     @Mock
+    private DocumentChunkRepository documentChunkRepository;
+
+    @Mock
     private ProjectRepository projectRepository;
 
     @Mock
@@ -66,6 +70,7 @@ class DocumentServiceTest {
         documentService = new DocumentServiceImpl(
                 documentRepository,
                 documentJobRepository,
+                documentChunkRepository,
                 projectRepository,
                 minioStorageService,
                 documentProcessingService,
